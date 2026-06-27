@@ -67,25 +67,59 @@ handoff and the named-container → FESolver load wiring** — *planned, not don
 parametric-regen case (re-derive the descriptor when a parameter changes the geometry)
 is the one remaining design question on top of this; the name persists, the locator is
 re-derived.
-- **RSA.Applications — foundation grew ~40% (77K→108K LOC, ~4,668→~5,671 tests),
-  the two strategic pillars untouched.** Shipped: **Materials-Library** (end-to-
-  end), mesh persistence, entity lifecycle. But the **`Simulation/` project had
-  zero commits since April**: `SimulationInput` is still a target-less typed value
-  — **the "ParameterBinding/ParametricModel gap" is exactly as the doc described
-  it** — and **FEA execution is plan-only** (epic F4–F9; FESolver named as the
-  intended out-of-process CLI back-end, but no adapter/deck-writer/runner/result
-  model in code). It's **24 structural** entity types (+5 thermal), refinements
-  only — no modal/dynamic added.
-- **SimServer — a real generic execution engine shipped; no FEA, no billing.**
-  Built a **Process/Task engine + web build→wire→seed→run client + unified 3D
+- **RSA.Applications — the core; foundation grew ~40% (77K→108K LOC, ~4,668→~5,671
+  tests).** Owns the domain model, **`RSA.Process`** (the execution substrate — see
+  "three layers"), and the `coreplugins` adapters. Shipped since April:
+  **Materials-Library** (end-to-end), mesh persistence, entity lifecycle.
+  **Untouched:** **FEA execution** — `coreplugins/FESolverAdapter` is plan-only (epic
+  F4–F9; FESolver named as the out-of-process CLI back-end, no adapter/results model in
+  code) — and the **Layer-2 simulation-template + binding** (`SimulationTemplate` is a
+  half-baked desktop experiment, likely replaced; the *concept* stays). **24 structural**
+  entity types (+5 thermal), refinements only — no modal/dynamic added.
+- **SimServer — the web-API exposure of RSA; the execution substrate is live.**
+  SimServer surfaces **`RSA.Process`** (the Process/Port run model) and RSA's
+  `coreplugins` adapters over a **web build→wire→seed→run client + unified 3D
   viewport**, with real multi-tenancy (JWT, Org/Individual, sharded SQLite, vault).
-  **cadquery meshing already runs in the browser** via an **executable-binding**
-  (shell-script task), alongside STEP import. But: **no FEA solver task, no results
-  store, no results viewer, no async/queue** (runs are synchronous, in-process),
-  and **no billing/tier code at all.** CAD import is an in-process library call +
-  local shell scripts — *not* the `HttpCADModelImportService` the doc envisioned.
-  **End-to-end browser run today:** upload CAD → build/wire/run a Process — but the
-  only computation is **import + meshing.** No solve, no results.
+  **cadquery meshing already runs in the browser** through this (a `coreplugins`
+  adapter exposed as a Process task) — so the **execution + parameterization substrate
+  exists and works.** Missing: **no FESolver task yet, no results store/viewer, no
+  async/queue** (runs are synchronous), **no billing.** **End-to-end browser run
+  today:** upload CAD → build/wire/run a Process — but the only computation is
+  **import + meshing**; no solve, no results. *(Correction to the earlier reassessment:
+  Process/Port is **not** SimServer's own engine — it's `RSA.Process` web-exposed.
+  Build `FESolverAdapter` in RSA `coreplugins` and SimServer picks it up.)*
+
+### The architecture, corrected — three layers
+
+The integration "gap" is smaller and clearer than the body below implies, because the
+**execution substrate is already shipped.** The stack is three layers, all RSA-owned
+with SimServer as the thin web exposure:
+
+- **Layer 0 — execution substrate: `RSA.Process` (Process/Port), web-exposed by
+  SimServer.** A Process runs a graph of tasks; Ports wire task I/O and seed values.
+  Shipped and live — it already runs cadquery meshing in the browser. The `coreplugins`
+  adapters (STEP, Gmsh, future **FESolver**) are the tasks a Process invokes. *Build the
+  adapter in RSA `coreplugins`; SimServer surfaces it for free — there is no
+  "SimServer vs RSA" choice.*
+- **Layer 1 — "simulate a model":** one *concrete* model through a Process — materials +
+  loads/BCs on named entities → mesh → **FESolver** → results. No template, no bindings.
+  **Gaps:** `FESolverAdapter` (coreplugin), a **results model + viewer** (RSA `Field` +
+  SimServer render), and the **named-entity handoff** ("Entity references", above). This
+  is the first milestone: a concrete lug, end-to-end, in the browser.
+- **Layer 2 — simulation template (the wedge/product):** the engineer-facing contract
+  *above* one-or-more Processes — **inputs** (data + file), **expected outputs** (data +
+  file), **metrics**, **requirements** (metric vs criterion → action on fail),
+  **reports**. **`ParameterBinding` bridges template inputs → targets** (`cad.param`,
+  `mesh.control`, `sim.control`, material…) *across* Processes — which is exactly why
+  Ports (intra-Process) don't subsume it. `SimulationTemplate` (the half-baked desktop
+  attempt) is likely replaced; the *concept* is the product.
+
+The strategically important part: **Layer 2's metrics + requirements + report are the
+product** — the jump from "a stress field" to a **code pass/fail and what to do if it
+fails**, which is where willingness to pay (WTP) lives. `ParameterBinding` is what makes
+it *parametric and reusable* — so it is **not** redundant; it simply sits on a substrate
+(`RSA.Process`) that already exists, so the template *orchestrates and binds* rather than
+re-implementing execution.
 
 ### The strategic shift
 
@@ -94,28 +128,24 @@ re-derived.
    backwards now — FESolver already has contact/friction. The next unit of effort
    is **wiring**, not solver capability. CalculiX/Code_Aster matter only for
    *plasticity / large-strain*, not contact.
-2. **The shortest path to end-to-end is now clearer — and shorter.** SimServer
-   already runs cadquery meshing in the browser via the **executable-binding +
-   Process** pattern. **FESolver plugs in the same way** (it already reads/writes
-   JSON decks: `rsa.fesolver` / `rsa.loadcase` / `rsa.mesh`). This **supersedes the
-   doc's "wrap cadquery + FESolver as HTTP services" + "extract rsa-schema"** path —
-   a faster, already-proven route to a browser FEA run.
-3. **New, unresolved fork (gates the template wedge):** two parameterization models
-   now exist — RSA's `SimulationTemplate` (typed inputs/outputs, desktop) and
-   SimServer's **generic Process/Port graph** (the de-facto web parameterized
-   runnable). The web product runs on **Process**, not `SimulationTemplate`.
-   **Which is the product's template abstraction?** This decision is a prerequisite
-   to building the vertical wedge and to placing the parameter-binding work.
-   *(Open — see "Decisions still owed" below.)*
-4. **The parameter-*binding* gap is the #1 *unstarted* blocker** — not the "Phase-2
-   deferred" the doc treats it as. ~580 commits and the RSA `Simulation/` project
-   wasn't touched; template inputs still don't say what they *drive*. *(The **anchor**
-   half — naming entities for loads/BCs — is a coherent, mostly-built design; see
-   "Entity references" above. Its unbuilt piece is the cross-repo handoff, not an
-   architecture question.)*
-5. **Native contact is a new wedge + differentiator** — bolted joints with *real*
-   contact, press-fits, Hertzian/bearing — vs every "linear-static-only" first-pass
-   tool. Stay inside the converging envelope (see FESolver delta).
+2. **The path to end-to-end is shorter than the doc's "wrap as HTTP services."**
+   Build the **`FESolverAdapter` in RSA `coreplugins`**; SimServer surfaces it as a
+   Process task the same way it already surfaces cadquery meshing in the browser. This
+   **supersedes** the doc's "wrap cadquery + FESolver as HTTP services / extract
+   rsa-schema" plan — the substrate is already web-exposed.
+3. **No "template abstraction" fork — it's a layering, not a choice.** Process/Port is
+   the **execution substrate** (`RSA.Process`, Layer 0); the **simulation template** is
+   the engineer-facing contract *above* it (Layer 2). They don't compete — see "three
+   layers." (`SimulationTemplate` the *implementation* is half-baked and likely
+   replaced; the *concept* stays.)
+4. **Sequence by layer, not by "the binding gap."** The substrate is shipped, so the
+   first milestone is **Layer 1 ("simulate a model"): adapter + results + entity
+   handoff** — no template, no bindings. The **Layer-2 template + `ParameterBinding`**
+   (the product — it carries metrics/requirements/report) comes second, built *on* the
+   substrate. The binding is real and valuable; it is just not the *first* thing.
+5. **Native contact is a new wedge + differentiator** — press-fits, Hertzian/bearing —
+   vs every "linear-static-only" first-pass tool. Stay inside the converging envelope
+   (see FESolver delta); don't lead with the (diverging) bolted joint.
 6. **Still greenfield:** results store + browser results viewer, PDF report, billing
    (3 of the 5 Q1 priorities). **Validation is the bright spot** — closed-form
    benchmarks now pass, so "trust this number" has real backing (NAFEMS-specific
@@ -175,32 +205,36 @@ engineer outweighs this table.*
 
 ### Revised near-term path (replaces the integration "order of operations" below)
 
-1. **FESolver as a SimServer executable-binding task** (proven pattern; FESolver
-   already speaks JSON decks). The single highest-leverage step.
-2. **Results store + browser results viewer** (greenfield; required before anything
-   is demoable as "FEA in the browser").
-3. **Decide the template abstraction** (Process vs `SimulationTemplate`), then close
-   the **parameter-binding** gap on the chosen one (reconciled with geometric
-   identity).
-4. **One vertical, end-to-end — lifting lugs/padeyes** (highest WTP, single-part,
-   inside the validated linear-static envelope), with a code check + **PDF report**.
-   *(Plate-with-hole/Kt is the validation asset, not the wedge — see "re-ranked by
-   WTP.")*
+1. **Layer 1 — `FESolverAdapter` in RSA `coreplugins`** (SimServer surfaces it;
+   FESolver already speaks JSON decks). The single highest-leverage step.
+2. **Layer 1 — results store + browser results viewer** (RSA `Field` + SimServer
+   render; greenfield, but small for one result type).
+3. **Layer 1 — the named-entity handoff** (RSA names + descriptor → cadquery stamps the
+   `meshEntityContainer` → FESolver), so loads/BCs land on the right faces.
+   → *Milestone: a concrete lug, solved end-to-end in the browser, no template.*
+4. **Layer 2 — wrap it as a simulation template:** inputs → `ParameterBinding` →
+   the Process(es); **metrics + requirements** (code pass/fail) + a **PDF report**.
+   This is the sellable wedge — lifting lugs/padeyes first. *(Plate-with-hole/Kt stays a
+   validation asset, not the wedge — see "re-ranked by WTP.")*
 5. **Free-tier + paid billing** in SimServer.
 
 ### Decisions still owed (new since April)
 
-- **Template abstraction:** RSA `SimulationTemplate` vs SimServer `Process`/Port —
-  unify or pick one. Blocks the wedge.
 - **Parametric-regen entity references:** the name + geometric-locator pipeline (see
-  "Entity references") is settled for a *fixed* STEP. The open piece is how the
-  geometric descriptor is **re-derived when a parameter changes the geometry** (RSA
-  re-picks, or an authored selector re-emits it). The name persists; only the locator
-  must regenerate. *(This is the only genuine open question here — "named anchors vs
-  geometric identity" was a false fork; they compose.)*
-- **Where FEA execution lives:** SimServer executable-binding/Process (web, shipped
-  pattern) vs RSA's planned `FESolverAdapter` (desktop epic). Both exist on paper;
-  neither is wired. They should not be built twice.
+  "Entity references") is settled for a *fixed* STEP. Open: how the geometric descriptor
+  is **re-derived when a parameter changes the geometry** (RSA re-picks, or an authored
+  selector re-emits it). The name persists; only the locator regenerates. *(The only
+  genuine fork here — "named anchors vs geometric identity" was false; they compose.)*
+- **Layer-2 template implementation:** revive the salvageable parts of the half-baked
+  `SimulationTemplate`, or build the template contract fresh on `RSA.Process`. Decide
+  when Layer 1 is done — it does not gate the first milestone.
+- **Param-consuming tasks for bindings:** Layer-2 `ParameterBinding` needs tasks that
+  *consume* params — CAD-param regen, load/BC/material/mesh-control applied from a bound
+  input. Some exist (meshing); a CAD-param regen Process task likely does not.
+
+*(Resolved since the first reassessment — these were **not** forks: "where FEA execution
+lives" is `RSA.Process` + `coreplugins`, web-exposed by SimServer; "Process vs
+SimulationTemplate" is a layering, not a choice. See "three layers.")*
 
 ---
 
@@ -403,13 +437,16 @@ funded.**
 
 ## The architectural gap that gates all of this
 
-> **Updated 2026-06-26:** the parameter-*binding* gap (inputs that say what they
-> *drive*) is still the #1 *unstarted* blocker — RSA `Simulation/` had zero commits
-> since April. The **named-anchor** half is *not* contested: cadquery's geometric
-> identity is the source-agnostic *locator*, the name is an RSA-assigned label carried
-> on the `meshEntityContainer` to FESolver (see "Entity references" in the
-> Reassessment) — designed, hard part built, handoff unbuilt. Separate new fork: RSA
-> `SimulationTemplate` vs SimServer `Process`/Port as the template abstraction.
+> **Updated 2026-06-26:** this section over-frames the gap. The **execution +
+> parameterization substrate (`RSA.Process` / Process-Port) is shipped** and
+> web-exposed — see "The architecture, corrected — three layers" in the Reassessment.
+> `ParameterBinding` is **not redundant**, but it's a **Layer-2** concern (template
+> inputs → process targets, carrying metrics/requirements/report) built *on* that
+> substrate — *not* the first milestone. The **named-anchor** half is the geometry
+> *locator* + RSA-assigned *label* on the `meshEntityContainer` (see "Entity
+> references"); "named anchors vs geometric identity" was a false fork — they compose.
+> `SimulationTemplate` the implementation is half-baked and likely replaced; the
+> *concept* (Layer 2) stays.
 
 `SimulationTemplate.Inputs` today are typed values (Quantity, Boolean, etc.)
 with no concept of **what an input drives**. To make a vertical template
@@ -460,11 +497,12 @@ verticals.
 ## Combined interface — how the four repos present as one product
 
 > **Updated 2026-06-26:** the "wrap cadquery + FESolver as HTTP services" path is
-> superseded. SimServer shipped a generic **Process/executable-binding** engine and
-> already runs cadquery meshing in the browser through it; **FESolver plugs in the
-> same way** (it speaks JSON decks). Use that pattern, not the HTTP-service rewrite.
-> The order of operations below is replaced by the Reassessment's "Revised
-> near-term path."
+> superseded — and the integration is simpler than this section assumes. **SimServer is
+> the thin web-API exposure of RSA**; `RSA.Process` (Process/Port) + the `coreplugins`
+> adapters are already web-exposed and run cadquery meshing in the browser. Build
+> **`FESolverAdapter` in RSA `coreplugins`** and SimServer surfaces it for free — no
+> HTTP-service wrap, no `rsa-schema` extraction needed. The order of operations below is
+> replaced by the Reassessment's "Revised near-term path" (Layer 1 → Layer 2).
 
 `RSA.CADAdapter` already has both `LocalCADModelImportService` (in-process)
 and `HttpCADModelImportService` (remote HTTP). `SimServer.ModelController`
@@ -532,10 +570,12 @@ technical names (`fesolver`, `step_to_cadmodeldata`).
 ## Decision summary
 
 > **Updated 2026-06-26:** "solver build vs license" → even more firmly **build**
-> (contact is native). "Architectural gap" → still open *and unstarted*; now also
-> gated by the **template-abstraction fork** (Process vs `SimulationTemplate`) and
-> reconciled with **geometric identity**. "Combined interface" → **executable-
-> binding/Process** pattern, not HTTP-service wrap. See the Reassessment.
+> (contact is native). "Architectural gap" → reframed: the **execution substrate
+> (`RSA.Process`) is shipped**; the work is Layer 1 (FESolverAdapter + results + entity
+> handoff) then Layer 2 (the simulation template + `ParameterBinding`). "Combined
+> interface" → build the FESolverAdapter in RSA `coreplugins`; SimServer (thin web
+> exposure) picks it up — no HTTP-service wrap, no fork. See the three-layer model in
+> the Reassessment.
 
 | Question | Decision |
 |---|---|
