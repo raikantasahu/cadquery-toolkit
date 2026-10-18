@@ -23,6 +23,7 @@ from app_core import AppCore
 from gui import messages
 from gui.file_dialogs import ask_export_file
 from gui.model_builder import ModelBuilder
+from gui.selection_editor import edit_selection
 from gui.step_import_panel import StepImportPanel
 from models.assemblies import get_all_assemblies
 from models.parts import get_all_parts
@@ -89,16 +90,21 @@ class MainWindow(QMainWindow):
         self.action_export = self._action(
             model_menu, "Export", self._on_menu_export)
         model_menu.addSeparator()
-        self.action_pick_faces = self._action(model_menu, "Pick Faces…", None)
+        self.action_pick_faces = self._action(
+            model_menu, "Pick Faces…", self._on_menu_pick_faces)
         self.action_edit_face_selection = self._action(
-            model_menu, "Edit Face Selection…", None)
-        self.action_pick_edges = self._action(model_menu, "Pick Edges…", None)
+            model_menu, "Edit Face Selection…",
+            self._on_menu_edit_face_selection)
+        self.action_pick_edges = self._action(
+            model_menu, "Pick Edges…", self._on_menu_pick_edges)
         self.action_edit_edge_selection = self._action(
-            model_menu, "Edit Edge Selection…", None)
+            model_menu, "Edit Edge Selection…",
+            self._on_menu_edit_edge_selection)
         self.action_pick_vertices = self._action(
-            model_menu, "Pick Vertices…", None)
+            model_menu, "Pick Vertices…", self._on_menu_pick_vertices)
         self.action_edit_vertex_selection = self._action(
-            model_menu, "Edit Vertex Selection…", None)
+            model_menu, "Edit Vertex Selection…",
+            self._on_menu_edit_vertex_selection)
 
         self.mesh_menu = mesh_menu = QMenu("M&esh", self)
         self.menuBar().addMenu(mesh_menu)
@@ -108,11 +114,8 @@ class MainWindow(QMainWindow):
         self.action_show_stats = self._action(
             mesh_menu, "Show Stats", self._on_menu_show_stats)
 
-        # Qt6-Migration: actions whose handlers land in P3/P4 stay disabled.
+        # Qt6-Migration: actions whose handlers land in P4 stay disabled.
         self._unported_actions = [
-            self.action_pick_faces, self.action_edit_face_selection,
-            self.action_pick_edges, self.action_edit_edge_selection,
-            self.action_pick_vertices, self.action_edit_vertex_selection,
             self.action_create_mesh, self.action_view_mesh,
             self.action_save_mesh,
         ]
@@ -279,6 +282,152 @@ class MainWindow(QMainWindow):
         if source is None:
             return
         source.request_view()
+
+    def _on_menu_pick_faces(self) -> None:
+        """Handle Model > Pick Faces."""
+        self._open_pick_viewer(
+            pick_mode="faces",
+            title="Pick Faces",
+            status_text=(
+                "Face picker open — left-click a face to pick/unpick. "
+                "Close window when done."
+            ),
+            initial_picks=self._picked_faces,
+            on_closed=self._on_pick_faces_viewer_closed,
+        )
+
+    def _on_menu_pick_vertices(self) -> None:
+        """Handle Model > Pick Vertices."""
+        self._open_pick_viewer(
+            pick_mode="vertices",
+            title="Pick Vertices",
+            status_text=(
+                "Vertex picker open — left-click a vertex to pick/unpick. "
+                "Close window when done."
+            ),
+            initial_picks=self._picked_vertices,
+            on_closed=self._on_pick_vertices_viewer_closed,
+        )
+
+    def _on_menu_pick_edges(self) -> None:
+        """Handle Model > Pick Edges."""
+        self._open_pick_viewer(
+            pick_mode="edges",
+            title="Pick Edges",
+            status_text=(
+                "Edge picker open — left-click an edge to pick/unpick. "
+                "Close window when done."
+            ),
+            initial_picks=self._picked_edges,
+            on_closed=self._on_pick_edges_viewer_closed,
+        )
+
+    def _open_pick_viewer(self, pick_mode, title, status_text,
+                          initial_picks, on_closed) -> None:
+        """Build the current model and open the viewer in a pick mode.
+
+        Shared by the face, vertex and edge pickers — they differ only in mode,
+        window title, status text, the pre-populated selection, and the close
+        handler that commits the result.
+        """
+        model_data = self._current_model_data()
+        if model_data is None:
+            return
+
+        viewer = ModelViewer(
+            on_closed=on_closed,
+            on_error=lambda v, msg: self._on_viewer_error(msg),
+        )
+
+        if not viewer.set_mesh_from_dict(model_data, with_face_index=True):
+            self.status_label.setText("Error: Failed to load model")
+            return
+
+        self._set_busy(True)
+        self.status_label.setText(status_text)
+
+        viewer.show_viewer(
+            title=title,
+            pick_faces=True,
+            initial_picks=initial_picks,
+            pick_mode=pick_mode,
+        )
+
+    def _on_pick_faces_viewer_closed(self, viewer) -> None:
+        """Commit face picks when the face picker closes."""
+        self._picked_faces = list(viewer.picked_faces)
+        self._finish_pick_viewer("face", "faces", len(self._picked_faces))
+
+    def _on_pick_vertices_viewer_closed(self, viewer) -> None:
+        """Commit vertex picks when the vertex picker closes."""
+        self._picked_vertices = list(viewer.picked_vertices)
+        self._finish_pick_viewer(
+            "vertex", "vertices", len(self._picked_vertices))
+
+    def _on_pick_edges_viewer_closed(self, viewer) -> None:
+        """Commit edge picks when the edge picker closes."""
+        self._picked_edges = list(viewer.picked_edges)
+        self._finish_pick_viewer("edge", "edges", len(self._picked_edges))
+
+    def _finish_pick_viewer(self, singular: str, plural: str, n: int) -> None:
+        """Re-enable the window and report the count after a picker closes."""
+        self._set_busy(False)
+        self.raise_()
+        self.activateWindow()
+        if n:
+            noun = singular if n == 1 else plural
+            self.status_label.setText(
+                f"{singular.capitalize()} picker closed. {n} {noun} selected."
+            )
+        else:
+            self.status_label.setText(
+                f"{singular.capitalize()} picker closed. No {plural} selected."
+            )
+
+    def _on_menu_edit_face_selection(self) -> None:
+        """Handle Model > Edit Face Selection."""
+        if not self._picked_faces:
+            return
+        edited = edit_selection(self, self._picked_faces)
+        if edited is None:
+            return
+        self._picked_faces = edited
+        self._sync_menu_enablement()
+        n = len(self._picked_faces)
+        self.status_label.setText(
+            f"Face selection updated. {n} face{'s' if n != 1 else ''}."
+        )
+
+    def _on_menu_edit_vertex_selection(self) -> None:
+        """Handle Model > Edit Vertex Selection."""
+        if not self._picked_vertices:
+            return
+        edited = edit_selection(
+            self, self._picked_vertices, title="Edit Vertex Selection")
+        if edited is None:
+            return
+        self._picked_vertices = edited
+        self._sync_menu_enablement()
+        n = len(self._picked_vertices)
+        self.status_label.setText(
+            f"Vertex selection updated. {n} "
+            f"{'vertex' if n == 1 else 'vertices'}."
+        )
+
+    def _on_menu_edit_edge_selection(self) -> None:
+        """Handle Model > Edit Edge Selection."""
+        if not self._picked_edges:
+            return
+        edited = edit_selection(
+            self, self._picked_edges, title="Edit Edge Selection")
+        if edited is None:
+            return
+        self._picked_edges = edited
+        self._sync_menu_enablement()
+        n = len(self._picked_edges)
+        self.status_label.setText(
+            f"Edge selection updated. {n} edge{'s' if n != 1 else ''}."
+        )
 
     def _sync_core_model(self) -> bool:
         """Build the active source's model and load it into the core.
