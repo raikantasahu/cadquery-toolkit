@@ -21,13 +21,16 @@ from PySide6.QtCore import Qt
 
 from app_core import AppCore
 from gui import messages
-from gui.file_dialogs import ask_export_file
+from gui.entity_picker import pick_entities
+from gui.file_dialogs import ask_export_file, ask_save_mesh_file
+from gui.mesh_settings import ask_mesh_settings
 from gui.model_builder import ModelBuilder
 from gui.selection_editor import edit_selection
 from gui.step_import_panel import StepImportPanel
 from models.assemblies import get_all_assemblies
+from mesher import HAS_GMSH
 from models.parts import get_all_parts
-from viewer import ModelViewer
+from viewer import ModelViewer, show_mesh
 
 ICON_PATH = Path(__file__).resolve().parent.parent / "images" / "parametric_gear.png"
 
@@ -108,17 +111,14 @@ class MainWindow(QMainWindow):
 
         self.mesh_menu = mesh_menu = QMenu("M&esh", self)
         self.menuBar().addMenu(mesh_menu)
-        self.action_create_mesh = self._action(mesh_menu, "Create Mesh", None)
-        self.action_view_mesh = self._action(mesh_menu, "View Mesh", None)
-        self.action_save_mesh = self._action(mesh_menu, "Save Mesh", None)
+        self.action_create_mesh = self._action(
+            mesh_menu, "Create Mesh", self._on_menu_create_mesh)
+        self.action_view_mesh = self._action(
+            mesh_menu, "View Mesh", self._on_menu_view_mesh)
+        self.action_save_mesh = self._action(
+            mesh_menu, "Save Mesh", self._on_menu_save_mesh)
         self.action_show_stats = self._action(
             mesh_menu, "Show Stats", self._on_menu_show_stats)
-
-        # Qt6-Migration: actions whose handlers land in P4 stay disabled.
-        self._unported_actions = [
-            self.action_create_mesh, self.action_view_mesh,
-            self.action_save_mesh,
-        ]
 
     def _create_widgets(self) -> None:
         """Create the main UI"""
@@ -489,6 +489,189 @@ class MainWindow(QMainWindow):
             messages.show_error(self, "Export Error", f"Failed to export:\n{str(e)}")
             self.status_label.setText("Error: Export failed")
 
+    def _pick_single_cap_face(self):
+        """Pick ONE cap face for extruded hex; return (pid, label) or None.
+
+        Thin wrapper over the reusable ``pick_entities`` pattern — the template
+        any future face/edge/vertex mesh-control picker should follow.
+        """
+        model_data = self._current_model_data()
+        if model_data is None:
+            return None
+        return pick_entities(
+            self, model_data, kind="face", single=True,
+            title="Pick Cap Face",
+            initial=[self._cap_face] if self._cap_face else [],
+        )
+
+    def _pick_single_vertex(self, current):
+        """Pick ONE anchor vertex for local/contact refinement.
+
+        Returns (pid, label) or None. ``current`` is the previously picked
+        vertex (pre-populates the picker), or None.
+        """
+        model_data = self._current_model_data()
+        if model_data is None:
+            return None
+        return pick_entities(
+            self, model_data, kind="vertex", single=True,
+            title="Pick Refinement Vertex",
+            initial=[current] if current else [],
+        )
+
+    def _pick_single_edge(self, current):
+        """Pick ONE anchor edge for local/contact edge refinement.
+
+        Returns (pid, label) or None. ``current`` pre-populates the picker.
+        """
+        model_data = self._current_model_data()
+        if model_data is None:
+            return None
+        return pick_entities(
+            self, model_data, kind="edge", single=True,
+            title="Pick Refinement Edge",
+            initial=[current] if current else [],
+        )
+
+    def _on_menu_create_mesh(self) -> None:
+        """Handle Mesh > Create Mesh"""
+        if not HAS_GMSH:
+            messages.show_error(
+                self, "Missing Dependency",
+                "Gmsh is not installed.\nRun: pip install gmsh")
+            return
+
+        # Settings dialog loop. ``state`` starts from the persisted last-used
+        # settings, so they are restored across invocations for the same model
+        # (reset to None — dialog defaults — when the model changes). A "Pick…"
+        # or "Add…" button closes the dialog with a pick request; we run the
+        # picker and reopen with all settings preserved.
+        state = self._mesh_settings
+        while True:
+            cap_pid = self._cap_face[0] if self._cap_face else None
+            mesh_config = ask_mesh_settings(
+                self, cap_face_pid=cap_pid,
+                refinements=self._refinements, initial=state)
+            if mesh_config is None:
+                self.status_label.setText("Mesh creation cancelled")
+                return
+            # Capture inline edits to the region table before any round-trip.
+            self._refinements = mesh_config.get('_all_refinements', [])
+            action = mesh_config.get('_action')
+            if action == 'pick_cap':
+                picked = self._pick_single_cap_face()
+                if picked is not None:
+                    self._cap_face = picked
+                state = mesh_config
+                continue
+            if action in ('add_local', 'add_contact'):
+                scope = 'local' if action == 'add_local' else 'contact'
+                picked = self._pick_single_vertex(None)
+                if picked is not None:
+                    self._refinements.append({
+                        'scope': scope, 'vertex_pid': picked[0],
+                        'vertex_label': picked[1],
+                        'fine_size': 0.5, 'radius': 2.0,
+                    })
+                state = mesh_config
+                continue
+            if action in ('add_local_edge', 'add_contact_edge'):
+                scope = 'local' if action == 'add_local_edge' else 'contact'
+                picked = self._pick_single_edge(None)
+                if picked is not None:
+                    self._refinements.append({
+                        'scope': scope, 'edge_pid': picked[0],
+                        'edge_label': picked[1],
+                        'fine_size': 0.5, 'radius': 2.0,
+                    })
+                state = mesh_config
+                continue
+            break
+
+        # Persist the accepted settings for the next invocation (same model).
+        self._mesh_settings = mesh_config
+
+        # Sync the active model into the core; it resolves the cap face and
+        # refinement anchors geometrically from mesh_config and meshes.
+        if self._current_model_data() is None:
+            return
+
+        self.status_label.setText("Generating mesh...")
+        QApplication.processEvents()
+
+        try:
+            stats = self._core.mesh(mesh_config)
+        except Exception as e:
+            messages.show_error(
+                self, "Mesh Error", f"Failed to generate mesh:\n{str(e)}")
+            self.status_label.setText("Error: Mesh generation failed")
+            return
+
+        self._sync_menu_enablement()
+
+        summary = (
+            f"Nodes: {stats['node_count']}, "
+            f"Elements: {stats['element_count']}, "
+            f"Types: {stats['element_types']}"
+        )
+        self.status_label.setText(f"Mesh created — {summary}")
+
+        if "warning" in stats:
+            messages.show_error(self, "Mesh Warning", stats["warning"])
+
+    def _on_menu_view_mesh(self) -> None:
+        """Handle Mesh > View Mesh"""
+        if not self._core.has_mesh():
+            return
+
+        ugrid = self._core.mesh_object.get_pyvista_mesh(
+            part_labels=self._core.part_labels())
+
+        self._set_busy(True)
+        self.status_label.setText(
+            "Mesh viewer open - close viewer window to continue")
+
+        if not show_mesh(ugrid, on_closed=self._on_viewer_closed,
+                         on_error=self._on_viewer_error):
+            self._set_busy(False)
+            self.status_label.setText("Error: Failed to load mesh")
+
+    def _on_menu_save_mesh(self) -> None:
+        """Handle Mesh > Save Mesh"""
+        if not self._core.has_mesh():
+            return
+
+        source = self.active_source
+        model_name = "model"
+        if source is not None:
+            model_name = source.get_selected_model_name() or model_name
+        result = ask_save_mesh_file(self, model_name,
+                                    initial_dir=self._last_save_dir)
+        if result is None:
+            self.status_label.setText("Mesh save cancelled")
+            return
+
+        filename, fmt = result
+        self._last_save_dir = os.path.dirname(filename)
+
+        # For owner containers the core needs the current model + picked owners;
+        # sync them so it can resolve owner selections geometrically.
+        if fmt == "meshdata_json":
+            if self._current_model_data() is None:
+                return
+            self._core.set_face_owners(self._picked_faces)
+            self._core.set_vertex_owners(self._picked_vertices)
+            self._core.set_edge_owners(self._picked_edges)
+        try:
+            self._core.save_mesh(filename, fmt, model_name=model_name)
+        except Exception as e:
+            messages.show_error(
+                self, "Mesh Error", f"Failed to save mesh:\n{str(e)}")
+            self.status_label.setText("Error: Mesh save failed")
+            return
+
+        self.status_label.setText(f"Mesh saved to {Path(filename).name}")
+
     def _on_menu_show_stats(self) -> None:
         """Handle Mesh > Show Stats"""
         stats = self._core.mesh_stats()
@@ -523,8 +706,6 @@ class MainWindow(QMainWindow):
         self.action_view_mesh.setEnabled(enabled and has_mesh)
         self.action_save_mesh.setEnabled(enabled and has_mesh)
         self.action_show_stats.setEnabled(enabled and has_mesh)
-        for action in self._unported_actions:
-            action.setEnabled(False)
 
     def _invalidate_selections(self) -> None:
         """Drop the held mesh and all picks/owners/refinements, then refresh

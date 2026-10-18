@@ -18,7 +18,24 @@ from PySide6.QtWidgets import (
 Picks = List[Tuple[str, str]]
 
 
-class PickTable(QTableWidget):
+class EditableTable(QTableWidget):
+    """A table whose in-progress cell edit can be committed on demand.
+
+    Pressing a dialog button while a cell editor is still open would otherwise
+    lose what was typed on some platforms (the button may not take focus).
+    """
+
+    def commit_open_editor(self) -> None:
+        """Commit a cell edit still in progress (e.g. OK pressed mid-edit)."""
+        if self.state() != QAbstractItemView.State.EditingState:
+            return
+        editor = self.indexWidget(self.currentIndex())
+        if editor is not None:
+            self.commitData(editor)
+            self.closeEditor(editor, QAbstractItemDelegate.EndEditHint.NoHint)
+
+
+class PickTable(EditableTable):
     """Two columns: Persistent ID (read-only) and an editable Owner label."""
 
     def __init__(self, picks: Picks, parent=None):
@@ -35,15 +52,6 @@ class PickTable(QTableWidget):
             pid_item.setFlags(pid_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.setItem(row, 0, pid_item)
             self.setItem(row, 1, QTableWidgetItem(label))
-
-    def commit_open_editor(self) -> None:
-        """Commit a label edit still in progress (e.g. OK pressed mid-edit)."""
-        if self.state() != QAbstractItemView.State.EditingState:
-            return
-        editor = self.indexWidget(self.currentIndex())
-        if editor is not None:
-            self.commitData(editor)
-            self.closeEditor(editor, QAbstractItemDelegate.EndEditHint.NoHint)
 
     def picks(self) -> Picks:
         """The rows as ``(pid, label)``, labels stripped, empty labels dropped."""
