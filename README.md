@@ -111,8 +111,10 @@ cd app
 python app_qt.py
 ```
 
-On Windows, double-click `app\app_qt.bat` instead (it runs the GUI in the
-`cadquery` env; no conda prompt needed).
+On Windows, double-click `app\app_qt.vbs` instead: it runs the GUI in the
+`cadquery` env with no console window and shows the log
+(`%TEMP%\app_qt.log`) if it fails. `app_qt.bat` does the same from cmd, with
+the output in the console.
 
 Pick a model from the dropdown (e.g. `box`, `hex_bolt`, `bracket`, or
 `thick_tube` — a hollow tube that can be restricted to an angular sector via
@@ -220,8 +222,8 @@ python visualize.py mesh.msh      # Gmsh volumetric mesh
 python visualize.py               # opens a file picker
 ```
 
-On Windows, `visualize.bat` does the same: double-click it for the file picker,
-drop a file on it, or run `visualize.bat model.json`.
+On Windows, double-click `visualize.vbs` for the file picker or drop a file on
+it (no console window), or run `visualize.bat model.json` from cmd.
 
 ## Screenshots
 
@@ -264,7 +266,7 @@ in the same viewer; statistics are available from **Mesh → Show Stats**.
 ```
 app/
   app_qt.py                 # Qt 6 GUI entry point (Linux + Windows)
-  app_qt.bat                #   Windows launcher (double-click)
+  app_qt.vbs / .bat         #   Windows launchers (no console / cmd)
   app_core.py               # GUI-toolkit-free core shared by GUI + CLIs
   app_cli.py                # CLI: registry model → mesh (+ owners, refinement)
   build_assembly.py         # CLI: YAML assembly → STEP / CADModelData
@@ -273,7 +275,7 @@ app/
   mesh_step_model.py        # CLI: STEP file + YAML config → MeshData / .msh
   mesh_step_model.sh / .bat #   wrappers that run it in the conda env
   visualize.py              # CLI: open viewer for any supported format
-  visualize.bat             #   Windows launcher (args passed through)
+  visualize.vbs / .bat      #   Windows launchers (no console / cmd)
   assembly.py               # YAML assembly loader
 
   models/
