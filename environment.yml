@@ -1,0 +1,22 @@
+# Conda environment for the app (core, CLIs, tests) on Linux and Windows.
+#   conda env create -f environment.yml
+#   conda run -n cadquery python app/app_cli.py --help
+# Pins match the env the suite was last verified in. Linux GTK GUI add-on:
+#   conda install -n cadquery -c conda-forge gtk3 pygobject
+name: cadquery
+channels:
+  - conda-forge
+  - nodefaults   # ignore a ~/.condarc "defaults" channel; never mix channels
+dependencies:
+  - python=3.13
+  - cadquery=2.6.1
+  - ocp=7.8.1
+  - occt=7.8.1
+  - freecad=1.0.0
+  - gmsh=4.15.0
+  - python-gmsh=4.15.0
+  - vtk=9.3.1
+  - pyvista=0.46
+  - numpy=2.4
+  - pyyaml=6.0
+  - pytest=9.0

@@ -52,21 +52,47 @@ This project depends on a stack that is easiest to install via conda:
 - [`pyvista`](https://github.com/pyvista/pyvista) for the 3D viewer
 - [`gmsh`](https://gmsh.info) for volumetric meshing
 - `PyYAML` for YAML assembly specs
-- GTK 3 (system package) for the GUI
+- GTK 3 + PyGObject for the GUI (Linux only)
 
-The expected setup is a single conda environment with all of the above
-co-installed:
+Everything except the GUI lives in one conda environment, pinned in
+[`environment.yml`](environment.yml). Create it from the repo root (Linux and
+Windows):
 
 ```bash
-conda create -n cadquery -c conda-forge cadquery freecad pyvista gmsh pyyaml
-conda activate cadquery
+conda env create -f environment.yml
 ```
 
-GTK 3 is a system dependency on Linux (`apt install libgtk-3-0` on Debian/Ubuntu
-or equivalent). On macOS / Windows you'll need a working GTK 3 install for the
-GUI; the CLIs work without it.
+For the GTK GUI on Linux, add:
 
-All scripts in this repo expect the conda environment to be active.
+```bash
+conda install -n cadquery -c conda-forge gtk3 pygobject
+```
+
+All scripts in this repo run in that environment — either activate it
+(`conda activate cadquery`) or prefix commands with `conda run -n cadquery`.
+
+### Windows 11
+
+The core, the CLIs, and the test suite run on Windows; the GTK GUI is Linux-only
+for now.
+
+1. Install [Miniforge](https://conda-forge.org/download/) ("Just Me").
+2. In a Miniforge Prompt, from the repo root:
+   `conda env create -f environment.yml`
+3. Run the CLIs from `app\`, either in a Miniforge Prompt after
+   `conda activate cadquery`, or from any shell (cmd, PowerShell, Git Bash)
+   with `conda run`:
+
+   ```bat
+   conda run -n cadquery python app_cli.py box --kind part -o box.json
+   conda run -n cadquery python mesh_step_model.py input.step mesh_config.yaml
+   ```
+
+4. Tests: `conda run -n cadquery python -m pytest` in `app\`. The GTK tests
+   report as skipped ("GTK GUI is Linux-only").
+
+Files written by the app are UTF-8 with LF line endings on every platform, so
+outputs are byte-identical to Linux.
 
 ## Quick start
 
@@ -76,10 +102,10 @@ All commands are run from `app/`:
 cd app
 ```
 
-### Build a part interactively (GUI)
+### Build a part interactively (GUI, Linux)
 
 ```bash
-python cad_app.py
+python app_gtk.py
 ```
 
 Pick a model from the dropdown (e.g. `box`, `hex_bolt`, `bracket`, or
@@ -124,6 +150,10 @@ python step_to_cadmodeldata.py input.step -o output.json
 python step_to_cadmodeldata.py input.step --name my_part
 ```
 
+From outside the conda env, use the wrappers (see the next section):
+`./step_to_cadmodeldata.sh input.step` (Linux) or
+`step_to_cadmodeldata.bat input.step` (Windows).
+
 If the STEP file contains assembly structure, the output is a multi-model
 envelope with component names and per-instance transforms recovered from the
 STEP product hierarchy. Single-shape STEPs produce a one-PART envelope.
@@ -135,6 +165,19 @@ python mesh_step_model.py input.step mesh_config.yaml
 python mesh_step_model.py input.step mesh_config.yaml -o output.json
 python mesh_step_model.py input.step mesh_config.yaml --name my_part
 ```
+
+For callers that don't run inside the conda env (other tools, scripts), the
+wrappers activate it and pass all arguments through, returning the CLI's exit
+code:
+
+```bash
+./mesh_step_model.sh input.step mesh_config.yaml -o output.json   # Linux
+mesh_step_model.bat input.step mesh_config.yaml -o output.json    # Windows
+```
+
+The `.bat` wrappers (`mesh_step_model.bat`, `step_to_cadmodeldata.bat`) work
+without conda on `PATH`: they use `CONDA_EXE` if set, otherwise the usual
+Miniforge / Miniconda / Anaconda install locations.
 
 Mesh controls and output format come from a YAML config:
 
@@ -211,10 +254,14 @@ in the same viewer; statistics are available from **Mesh → Show Stats**.
 
 ```
 app/
-  cad_app.py                # GTK GUI entry point
+  app_gtk.py                # GTK GUI entry point (Linux)
+  app_core.py               # GTK-free application core shared by GUI + CLIs
+  app_cli.py                # CLI: registry model → mesh (+ owners, refinement)
   build_assembly.py         # CLI: YAML assembly → STEP / CADModelData
   step_to_cadmodeldata.py   # CLI: STEP file → CADModelData JSON
+  step_to_cadmodeldata.sh / .bat  # wrappers that run it in the conda env
   mesh_step_model.py        # CLI: STEP file + YAML config → MeshData / .msh
+  mesh_step_model.sh / .bat #   wrappers that run it in the conda env
   visualize.py              # CLI: open viewer for any supported format
   assembly.py               # YAML assembly loader
 

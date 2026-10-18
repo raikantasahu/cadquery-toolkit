@@ -1,0 +1,11 @@
+# Same bytes on every OS: text is LF in the repo and in checkouts (no CRLF
+# conversion on Windows); Windows scripts are CRLF everywhere.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Never touch line endings or diff these: STEP test fixtures are stored exactly
+# as vendored (the NIST files are CRLF).
+*.stp  binary
+*.step binary
+*.png  binary
