@@ -258,7 +258,7 @@ def main():
     config_path = Path(args.config)
     if not config_path.exists():
         parser.error(f"config file not found: {config_path}")
-    with open(config_path) as f:
+    with open(config_path, encoding="utf-8") as f:
         config = yaml.safe_load(f)
 
     mesh_cfg = config.get("mesh", {})

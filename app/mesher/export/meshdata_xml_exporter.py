@@ -87,4 +87,5 @@ def save_as_meshdata_xml(filename: str, mesh_id: int = 1,
 
     indent(root, space="  ")
     tree = ElementTree(root)
-    tree.write(filename, xml_declaration=True, encoding="unicode")
+    with open(filename, "w", encoding="utf-8", newline="\n") as f:
+        tree.write(f, xml_declaration=True, encoding="unicode")

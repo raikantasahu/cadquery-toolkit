@@ -160,7 +160,7 @@ def main(argv=None):
 
     config = {}
     if args.config:
-        with open(args.config) as f:
+        with open(args.config, encoding="utf-8") as f:
             config = yaml.safe_load(f) or {}
 
     output_format = config.get("output", {}).get("format", "msh")

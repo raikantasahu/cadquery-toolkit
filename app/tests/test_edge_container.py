@@ -42,13 +42,13 @@ def _contact_edge_pids(md):
 
 
 def _containers(path, owner):
-    data = json.load(open(path))
+    data = json.load(open(path, encoding="utf-8"))
     return [c for c in data["meshEntityContainers"] if c["owner"] == owner]
 
 
 def _run(script, *args):
     return subprocess.run([sys.executable, script, *args],
-                          cwd=APP_DIR, capture_output=True, text=True)
+                          cwd=APP_DIR, capture_output=True, encoding="utf-8")
 
 
 # ── T1 — registry CLI: edge owner -> container (keystone) ───────────────────
@@ -62,7 +62,7 @@ def test_registry_cli_edge_owner_exports_container(tmp_path):
         "output": {"format": "meshdata_json"},
     }
     cfg_path = str(tmp_path / "cfg.yaml")
-    yaml.safe_dump(cfg, open(cfg_path, "w"))
+    yaml.safe_dump(cfg, open(cfg_path, "w", encoding="utf-8"))
     out = str(tmp_path / "out.json")
     res = _run("app_cli.py", _MODEL, "--kind", "assembly", "-c", cfg_path,
                "-o", out)
@@ -126,7 +126,7 @@ def test_owner_independence_and_nondestructive(tmp_path):
         path = str(tmp_path / name)
         core.save_mesh(path, "meshdata_json")
         core.finalize()
-        return json.load(open(path))
+        return json.load(open(path, encoding="utf-8"))
 
     with_o = _mesh_save(True, "with.json")
     without_o = _mesh_save(False, "without.json")
@@ -151,7 +151,7 @@ def test_foreign_step_edge_owner_exports_container(fixtures, tmp_path):
         "output": {"format": "json"},   # mesh_step_model's MeshData JSON key
     }
     cfg_path = str(tmp_path / "cfg.yaml")
-    yaml.safe_dump(cfg, open(cfg_path, "w"))
+    yaml.safe_dump(cfg, open(cfg_path, "w", encoding="utf-8"))
     out = str(tmp_path / "out.json")
     res = _run("mesh_step_model.py", step, cfg_path, "-o", out)
     assert res.returncode == 0, (res.stdout + res.stderr)[-1500:]

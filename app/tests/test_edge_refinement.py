@@ -69,7 +69,7 @@ def _contact_edge_pid(md):
 
 
 def _meshdata_node_count(path):
-    return len(json.load(open(path))["nodes"])
+    return len(json.load(open(path, encoding="utf-8"))["nodes"])
 
 
 # ── T1 — finer mesh along the curve (keystone) ──────────────────────────────
@@ -142,13 +142,13 @@ def test_registry_cli_edge_refinement(tmp_path):
                                     "fineSize": _FINE, "radius": _RAD}]
         cfg = {"mesh": mesh, "output": {"format": "meshdata_json"}}
         cfg_path = str(tmp_path / f"{name}.yaml")
-        yaml.safe_dump(cfg, open(cfg_path, "w"))
+        yaml.safe_dump(cfg, open(cfg_path, "w", encoding="utf-8"))
         out = str(tmp_path / f"{name}.json")
         res = subprocess.run(
             [sys.executable, "app_cli.py",
              "hertzian_cylinder_on_block_quarter_symmetry",
              "--kind", "assembly", "-c", cfg_path, "-o", out],
-            cwd=APP_DIR, capture_output=True, text=True)
+            cwd=APP_DIR, capture_output=True, encoding="utf-8")
         assert res.returncode == 0, (res.stdout + res.stderr)[-1500:]
         return _meshdata_node_count(out)
 
@@ -168,11 +168,11 @@ def test_foreign_step_edge_refinement(fixtures, tmp_path):
                 "fineSize": _FINE, "radius": _RAD}
         cfg = {"mesh": mesh, "output": {"format": "json"}}
         cfg_path = str(tmp_path / f"{name}.yaml")
-        yaml.safe_dump(cfg, open(cfg_path, "w"))
+        yaml.safe_dump(cfg, open(cfg_path, "w", encoding="utf-8"))
         out = str(tmp_path / f"{name}.json")
         res = subprocess.run(
             [sys.executable, "mesh_step_model.py", step, cfg_path, "-o", out],
-            cwd=APP_DIR, capture_output=True, text=True)
+            cwd=APP_DIR, capture_output=True, encoding="utf-8")
         assert res.returncode == 0, (res.stdout + res.stderr)[-1500:]
         return _meshdata_node_count(out)
 

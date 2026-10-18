@@ -29,15 +29,15 @@ def test_cli_geometric_owners(fixtures, tmp_path):
         "output": {"format": "json"},
     }
     cfg_path = str(tmp_path / "cfg.yaml")
-    with open(cfg_path, "w") as f:
+    with open(cfg_path, "w", encoding="utf-8") as f:
         yaml.safe_dump(cfg, f)
 
     res = subprocess.run(
         [sys.executable, "mesh_step_model.py", step, cfg_path, "-o", out],
-        cwd=APP_DIR, capture_output=True, text=True)
+        cwd=APP_DIR, capture_output=True, encoding="utf-8")
     assert res.returncode == 0, res.stderr[-800:]
 
-    data = json.load(open(out))
+    data = json.load(open(out, encoding="utf-8"))
     nodes = {n["id"]: tuple(n["location"]) for n in data["nodes"]}
     conts = {c["owner"]: c for c in data["meshEntityContainers"]}
 

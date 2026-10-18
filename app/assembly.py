@@ -50,7 +50,7 @@ def _make_location(loc: Dict[str, Any]) -> cq.Location:
 def load_assembly(path: Union[str, Path]) -> cq.Assembly:
     """Load an assembly described by a YAML file and return a cq.Assembly."""
     path = Path(path)
-    with path.open() as f:
+    with path.open(encoding="utf-8") as f:
         spec = yaml.safe_load(f)
 
     if not isinstance(spec, dict):

@@ -92,7 +92,7 @@ def test_mesh_and_save_wires_owners(fixtures, tmp_path):
     core.save_mesh(out, "meshdata_json")
     core.finalize()
 
-    data = json.load(open(out))
+    data = json.load(open(out, encoding="utf-8"))
     conts = {c["owner"]: c for c in data["meshEntityContainers"]}
     assert "myface" in conts and conts["myface"]["nodeIds"]
     assert "myvertex" in conts and conts["myvertex"]["nodeIds"]

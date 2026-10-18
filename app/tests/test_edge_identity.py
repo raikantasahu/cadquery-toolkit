@@ -144,7 +144,7 @@ def test_list_entities_lists_edges():
         [sys.executable, "app_cli.py",
          "hertzian_cylinder_on_block_quarter_symmetry",
          "--kind", "assembly", "--list-entities"],
-        cwd=APP_DIR, capture_output=True, text=True)
+        cwd=APP_DIR, capture_output=True, encoding="utf-8")
     assert res.returncode == 0, res.stderr[-800:]
     # edges listed alongside the faces/vertices already printed
     assert "E0" in res.stdout and "near" in res.stdout

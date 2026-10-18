@@ -18,7 +18,7 @@ APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def _run(*args):
     return subprocess.run([sys.executable, "app_cli.py", *args],
-                          cwd=APP_DIR, capture_output=True, text=True)
+                          cwd=APP_DIR, capture_output=True, encoding="utf-8")
 
 
 def test_mesh_registry_part(tmp_path):
@@ -56,7 +56,7 @@ def test_pid_owners_on_assembly(fixtures, tmp_path):
         "output": {"format": "meshdata_json"},
     }
     cfg_path = str(tmp_path / "cfg.yaml")
-    with open(cfg_path, "w") as f:
+    with open(cfg_path, "w", encoding="utf-8") as f:
         yaml.safe_dump(cfg, f)
     out = str(tmp_path / "out.json")
 
@@ -64,7 +64,7 @@ def test_pid_owners_on_assembly(fixtures, tmp_path):
                "--kind", "assembly", "-c", cfg_path, "-o", out)
     assert res.returncode == 0, (res.stdout + res.stderr)[-1500:]
 
-    data = json.load(open(out))
+    data = json.load(open(out, encoding="utf-8"))
     conts = {c["owner"]: c for c in data["meshEntityContainers"]}
     assert "myface" in conts and conts["myface"]["nodeIds"]
     assert "myvertex" in conts and conts["myvertex"]["nodeIds"]

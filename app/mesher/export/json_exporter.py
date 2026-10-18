@@ -60,7 +60,7 @@ def save_as_json(filename: str, title: str = "model") -> None:
             })
             elem_id += 1
 
-    with open(filename, "w") as f:
+    with open(filename, "w", encoding="utf-8", newline="\n") as f:
         f.write("{\n")
         f.write(f'  "title": {json.dumps(title)},\n')
 

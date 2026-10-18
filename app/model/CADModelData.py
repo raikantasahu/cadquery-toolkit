@@ -485,7 +485,7 @@ class CADModelData:
 
     def save(self, filepath: str, indent: Optional[int] = 2) -> None:
         """Save to a JSON file in the C# envelope format."""
-        with open(filepath, "w") as f:
+        with open(filepath, "w", encoding="utf-8", newline="\n") as f:
             f.write(self.to_json(indent=indent))
         print(f"Saved CADModelData to: {filepath}")
 
@@ -620,7 +620,7 @@ class CADModelData:
     @classmethod
     def load(cls, filepath: str) -> "CADModelData":
         """Load from a JSON file (envelope or legacy flat format)."""
-        with open(filepath, "r") as f:
+        with open(filepath, "r", encoding="utf-8") as f:
             data = json.load(f)
         return cls.from_dict(data)
 

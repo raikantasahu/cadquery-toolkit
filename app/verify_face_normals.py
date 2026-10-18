@@ -25,7 +25,7 @@ def _newell(ns, pos):
 
 
 def check(path):
-    d = json.load(open(path))
+    d = json.load(open(path, encoding="utf-8"))
     pos = {n["id"]: tuple(map(float, n["location"])) for n in d["nodes"]}
     n2e = defaultdict(list)
     cent = []

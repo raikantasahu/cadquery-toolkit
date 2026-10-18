@@ -61,7 +61,7 @@ def save_as_meshdata_json(filename: str, mesh_id: int = 1,
         ],
     }
 
-    with open(filename, "w") as f:
+    with open(filename, "w", encoding="utf-8", newline="\n") as f:
         json.dump(mesh, f, indent=2)
         f.write("\n")
 

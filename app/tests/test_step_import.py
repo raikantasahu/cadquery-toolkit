@@ -39,7 +39,7 @@ def test_imported_step_meshes_and_owner_attaches(fixtures, tmp_path):
     core.save_mesh(out, "meshdata_json")
     core.finalize()
 
-    conts = {c["owner"]: c for c in json.load(open(out))["meshEntityContainers"]}
+    conts = {c["owner"]: c for c in json.load(open(out, encoding="utf-8"))["meshEntityContainers"]}
     assert "imported-face" in conts and conts["imported-face"]["nodeIds"]
 
 

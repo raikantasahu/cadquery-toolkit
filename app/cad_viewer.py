@@ -170,7 +170,7 @@ class CADViewer:
         Args:
             filepath: Path to the JSON file
         """
-        with open(filepath, 'r') as f:
+        with open(filepath, 'r', encoding='utf-8') as f:
             data = json.load(f)
 
         # Try to load as CADModelData first

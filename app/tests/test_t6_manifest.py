@@ -49,7 +49,7 @@ def test_list_entities_cli(nist_dir):
     step = os.path.join(nist_dir, _NIST)
     res = subprocess.run(
         [sys.executable, "mesh_step_model.py", step, "--list-entities"],
-        cwd=APP_DIR, capture_output=True, text=True)
+        cwd=APP_DIR, capture_output=True, encoding="utf-8")
     assert res.returncode == 0, res.stderr[-800:]
     out = res.stdout
     assert "vertex" in out and "edge" in out and "face" in out

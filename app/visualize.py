@@ -63,7 +63,7 @@ def load_file(path):
         return meshdata_to_pyvista(data), title, True
 
     if ext == 'json':
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
 
         # MeshData JSON: nodes + fragments (new volumetric schema)

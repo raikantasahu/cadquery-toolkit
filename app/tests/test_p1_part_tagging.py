@@ -100,7 +100,7 @@ def test_loaded_assembly_tagged_by_owner(fixtures, tmp_path):
     finally:
         mesher.finalize()
 
-    with open(out) as f:
+    with open(out, encoding="utf-8") as f:
         data = json.load(f)
     grid = meshdata_to_pyvista(data)
 

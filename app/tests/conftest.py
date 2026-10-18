@@ -14,6 +14,11 @@ APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if APP_DIR not in sys.path:
     sys.path.insert(0, APP_DIR)
 
+# Child processes (CLI tests) write stdout/stderr as UTF-8 to match the
+# encoding="utf-8" their callers decode with. Without this, a piped child on
+# Windows encodes with cp1252.
+os.environ["PYTHONIOENCODING"] = "utf-8"
+
 import cadquery as cq
 from exporter.step_exporter import export as step_export
 from models.assemblies import get_assembly_function

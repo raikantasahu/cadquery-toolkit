@@ -45,7 +45,7 @@ def test_owner_containers_resolve_to_correct_entities(fixtures, tmp_path):
     finally:
         mesher.finalize()
 
-    data = json.load(open(out))
+    data = json.load(open(out, encoding="utf-8"))
     nodes = {n["id"]: tuple(n["location"]) for n in data["nodes"]}
     conts = {c["owner"]: c for c in data["meshEntityContainers"]}
 

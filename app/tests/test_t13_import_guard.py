@@ -33,7 +33,7 @@ print("OK")
 
 def test_app_gtk_loads_without_cadquery():
     res = subprocess.run([sys.executable, "-c", _PROBE],
-                         cwd=APP_DIR, capture_output=True, text=True)
+                         cwd=APP_DIR, capture_output=True, encoding="utf-8")
     assert res.returncode == 0, (res.stdout + res.stderr)[-1500:]
     assert "OK" in res.stdout
 
@@ -42,6 +42,6 @@ def test_app_gtk_imports_normally_with_cadquery():
     res = subprocess.run(
         [sys.executable, "-c",
          "import app_gtk; assert app_gtk._IMPORT_ERROR is None; print('OK')"],
-        cwd=APP_DIR, capture_output=True, text=True)
+        cwd=APP_DIR, capture_output=True, encoding="utf-8")
     assert res.returncode == 0, (res.stdout + res.stderr)[-1500:]
     assert "OK" in res.stdout

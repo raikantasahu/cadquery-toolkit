@@ -48,7 +48,7 @@ def test_live_and_loaded_describe_same_parts(tmp_path):
     finally:
         mesher.finalize()
 
-    with open(out) as f:
+    with open(out, encoding="utf-8") as f:
         data = json.load(f)
     loaded = meshdata_to_pyvista(data)
 
@@ -73,8 +73,8 @@ def test_save_is_unaffected_by_viewer_split(tmp_path):
     finally:
         mesher.finalize()
 
-    with open(before) as f:
+    with open(before, encoding="utf-8") as f:
         before_text = f.read()
-    with open(after) as f:
+    with open(after, encoding="utf-8") as f:
         after_text = f.read()
     assert before_text == after_text

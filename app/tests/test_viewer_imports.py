@@ -31,7 +31,7 @@ def test_pure_viewer_modules_do_not_pull_gtk():
         "print('clean')\n"
     )
     r = subprocess.run([sys.executable, "-c", code],
-                       cwd=APP_DIR, capture_output=True, text=True)
+                       cwd=APP_DIR, capture_output=True, encoding="utf-8")
     assert r.returncode == 0, (r.stdout + r.stderr)[-1500:]
     assert "clean" in r.stdout
 
@@ -46,7 +46,7 @@ def test_model_viewer_resolves_lazily():
         "print('ok')\n"
     )
     r = subprocess.run([sys.executable, "-c", code],
-                       cwd=APP_DIR, capture_output=True, text=True)
+                       cwd=APP_DIR, capture_output=True, encoding="utf-8")
     assert r.returncode == 0, (r.stdout + r.stderr)[-1500:]
     assert "ok" in r.stdout
 
