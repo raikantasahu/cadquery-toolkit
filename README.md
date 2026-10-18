@@ -68,6 +68,14 @@ For the GTK GUI on Linux, add:
 conda install -n cadquery -c conda-forge gtk3 pygobject
 ```
 
+FESolver (`~/projects/FESolver`) shares this environment (its `scipy` and `pyvistaqt`
+are in `environment.yml`). Install it with `--no-deps`, so pip adds no second
+copy of Qt next to the PySide6 that FreeCAD brings:
+
+```bash
+conda run -n cadquery python -m pip install --no-deps -e ~/projects/FESolver
+```
+
 All scripts in this repo run in that environment — either activate it
 (`conda activate cadquery`) or prefix commands with `conda run -n cadquery`.
 

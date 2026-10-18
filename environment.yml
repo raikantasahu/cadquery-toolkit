@@ -3,6 +3,10 @@
 #   conda run -n cadquery python app/app_cli.py --help
 # Pins match the env the suite was last verified in. Linux GTK GUI add-on:
 #   conda install -n cadquery -c conda-forge gtk3 pygobject
+# FESolver (~/projects/FESolver) shares this env; scipy and pyvistaqt are its
+# deps (pyvistaqt runs its Qt viewer on the PySide6 FreeCAD brings). Install it
+# after creating the env, with --no-deps so pip adds no second Qt:
+#   conda run -n cadquery python -m pip install --no-deps -e ~/projects/FESolver
 name: cadquery
 channels:
   - conda-forge
@@ -18,5 +22,7 @@ dependencies:
   - vtk=9.3.1
   - pyvista=0.46
   - numpy=2.4
+  - scipy=1.18
+  - pyvistaqt=0.11
   - pyyaml=6.0
   - pytest=9.0
