@@ -1,0 +1,453 @@
+"""
+main_window.py - CadQuery Model Studio main window (Qt).
+
+Thin Qt shell over the toolkit-free app_core.AppCore: window, tabs, menus,
+dialogs and menu handlers that translate UI <-> core. Domain logic lives in the
+core (see docs/plans/Core-UI-Separation.md). The 3D views open as separate
+pyvista windows through viewer.ModelViewer; the window is disabled while one is
+open.
+"""
+import os
+from pathlib import Path
+from typing import Optional
+
+import cadquery as cq
+from PySide6.QtGui import QAction, QFont, QIcon
+from PySide6.QtWidgets import (
+    QApplication, QDialog, QDialogButtonBox, QGridLayout, QLabel, QMainWindow,
+    QMenu, QTabWidget, QVBoxLayout, QWidget,
+)
+from PySide6.QtCore import Qt
+
+from app_core import AppCore
+from gui import messages
+from gui.file_dialogs import ask_export_file
+from gui.model_builder import ModelBuilder
+from gui.step_import_panel import StepImportPanel
+from models.assemblies import get_all_assemblies
+from models.parts import get_all_parts
+from viewer import ModelViewer
+
+ICON_PATH = Path(__file__).resolve().parent.parent / "images" / "parametric_gear.png"
+
+
+class MainWindow(QMainWindow):
+    """Main application window"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("CadQuery Model Studio")
+        self.resize(700, 600)
+        if ICON_PATH.exists():
+            self.setWindowIcon(QIcon(str(ICON_PATH)))
+
+        # Model + mesh state live in the toolkit-free core; the window keeps
+        # only UI/selection state (the picks below) and delegates domain logic.
+        self._core = AppCore()
+        # Face / vertex / edge picks: lists of (persistent_id, owner_label).
+        # Populated by the model viewer's pick modes; consumed by the MeshData
+        # save flow as entity_owners. Cleared on model change. Kept separate so
+        # each picker pre-populates and edits only its own entity type.
+        self._picked_faces: list = []
+        self._picked_vertices: list = []
+        self._picked_edges: list = []
+        # Single cap face (persistent_id, label) for extruded hex, or None.
+        self._cap_face: tuple = None
+        # Refinement regions: list of dicts, each anchored on a picked vertex
+        # or edge; resolved to coordinates/parts at mesh time.
+        self._refinements: list = []
+        # Last-used Mesh Settings, persisted across dialog invocations for the
+        # same model; reset to None (dialog defaults) when the model changes.
+        self._mesh_settings: dict = None
+        # Last directory a model/mesh was saved to (session) — save/export
+        # dialogs reopen there, like the STEP import chooser.
+        self._last_save_dir: str = None
+
+        self._create_menus()
+        self._create_widgets()
+
+    # --- Construction ---
+
+    def _action(self, menu, text, handler) -> QAction:
+        action = QAction(text, self)
+        action.setEnabled(False)
+        if handler is not None:
+            action.triggered.connect(lambda _checked=False: handler())
+        menu.addAction(action)
+        return action
+
+    def _create_menus(self) -> None:
+        """Model and Mesh menus; the actions are kept for enablement.
+
+        The menus are created with the window as parent and kept as attributes:
+        a QMenu returned by ``QMenuBar.addMenu(title)`` can be deleted with its
+        Python wrapper.
+        """
+        self.model_menu = model_menu = QMenu("&Model", self)
+        self.menuBar().addMenu(model_menu)
+        self.action_view = self._action(model_menu, "View", self._on_menu_view)
+        self.action_export = self._action(
+            model_menu, "Export", self._on_menu_export)
+        model_menu.addSeparator()
+        self.action_pick_faces = self._action(model_menu, "Pick Faces…", None)
+        self.action_edit_face_selection = self._action(
+            model_menu, "Edit Face Selection…", None)
+        self.action_pick_edges = self._action(model_menu, "Pick Edges…", None)
+        self.action_edit_edge_selection = self._action(
+            model_menu, "Edit Edge Selection…", None)
+        self.action_pick_vertices = self._action(
+            model_menu, "Pick Vertices…", None)
+        self.action_edit_vertex_selection = self._action(
+            model_menu, "Edit Vertex Selection…", None)
+
+        self.mesh_menu = mesh_menu = QMenu("M&esh", self)
+        self.menuBar().addMenu(mesh_menu)
+        self.action_create_mesh = self._action(mesh_menu, "Create Mesh", None)
+        self.action_view_mesh = self._action(mesh_menu, "View Mesh", None)
+        self.action_save_mesh = self._action(mesh_menu, "Save Mesh", None)
+        self.action_show_stats = self._action(
+            mesh_menu, "Show Stats", self._on_menu_show_stats)
+
+        # Qt6-Migration: actions whose handlers land in P3/P4 stay disabled.
+        self._unported_actions = [
+            self.action_pick_faces, self.action_edit_face_selection,
+            self.action_pick_edges, self.action_edit_edge_selection,
+            self.action_pick_vertices, self.action_edit_vertex_selection,
+            self.action_create_mesh, self.action_view_mesh,
+            self.action_save_mesh,
+        ]
+
+    def _create_widgets(self) -> None:
+        """Create the main UI"""
+        central = QWidget()
+        layout = QVBoxLayout(central)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(10)
+        self.setCentralWidget(central)
+
+        # Header
+        title_label = QLabel("CadQuery Model Studio")
+        font = QFont(title_label.font())
+        font.setPointSizeF(font.pointSizeF() * 1.4)
+        font.setBold(True)
+        title_label.setFont(font)
+        title_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        layout.addWidget(title_label)
+
+        # Three tabs: Parts and Assemblies (a ModelBuilder each, bound to its
+        # registry) and an imported STEP. The "active" source — used by all
+        # menu callbacks — is whichever tab is current.
+        self.tabs = QTabWidget()
+
+        self.parts_builder = ModelBuilder(
+            model_functions=get_all_parts(), kind_label="Part")
+        self._wire_builder(self.parts_builder)
+        self.tabs.addTab(self._padded(self.parts_builder), "Parts")
+
+        self.assemblies_builder = ModelBuilder(
+            model_functions=get_all_assemblies(), kind_label="Assembly")
+        self._wire_builder(self.assemblies_builder)
+        self.tabs.addTab(self._padded(self.assemblies_builder), "Assemblies")
+
+        # Third source: an imported external STEP, used exactly like a built
+        # model. It has no params/type change; a single model_changed on import.
+        self.step_panel = StepImportPanel()
+        self.step_panel.view_requested.connect(self._on_view_requested)
+        self.step_panel.status_changed.connect(
+            lambda message: self._on_status_changed(self.step_panel, message))
+        self.step_panel.model_changed.connect(self._invalidate_selections)
+        self.tabs.addTab(self._padded(self.step_panel), "Imported STEP")
+
+        layout.addWidget(self.tabs, 1)
+
+        # Status line (selectable, slightly smaller than body text)
+        self.status_label = QLabel("Select a model type to begin")
+        self.status_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.status_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse)
+        status_font = QFont(self.status_label.font())
+        status_font.setPointSizeF(status_font.pointSizeF() * 0.9)
+        self.status_label.setFont(status_font)
+        self.statusBar().addWidget(self.status_label, 1)
+
+        # Connect the tab-switch handler only after the tabs and status_label
+        # exist (addTab emits currentChanged for the first tab).
+        self.tabs.currentChanged.connect(self._on_tab_switched)
+        self._sync_menu_enablement()
+
+    def _padded(self, widget: QWidget, margin: int = 10) -> QWidget:
+        """Wrap a tab page so it has breathing room from the tab borders.
+
+        The wrapper keeps a ``source`` attribute pointing at the page itself.
+        """
+        page = QWidget()
+        page.source = widget
+        box = QVBoxLayout(page)
+        box.setContentsMargins(margin, margin, margin, margin)
+        box.addWidget(widget)
+        return page
+
+    def _wire_builder(self, builder: ModelBuilder) -> None:
+        """Connect a ModelBuilder's signals to the window's handlers."""
+        builder.view_requested.connect(self._on_view_requested)
+        builder.status_changed.connect(
+            lambda message: self._on_status_changed(builder, message))
+        builder.params_changed.connect(self._invalidate_selections)
+        builder.model_type_changed.connect(
+            lambda _name: self._invalidate_selections())
+
+    # --- Active-source helpers ---
+
+    def _source_at(self, index: int):
+        page = self.tabs.widget(index)
+        return getattr(page, "source", None)
+
+    @property
+    def active_source(self):
+        """The current tab's model source (ModelBuilder or StepImportPanel).
+
+        A model source is any tab the window can drive uniformly to produce a
+        model; it is a duck-typed surface (see docs/plans/STEP-Import-GUI.md).
+        ``None`` when no tab is current. Callers either short-circuit on
+        ``None`` or are gated by menu enablement.
+        """
+        return self._source_at(self.tabs.currentIndex())
+
+    def _on_tab_switched(self, index: int) -> None:
+        """Tab switch invalidates any held mesh, re-syncs menu enablement,
+        and restores the new tab's last status."""
+        source = self._source_at(index)
+        self._invalidate_selections()
+        status = source.last_status_message if source is not None else ""
+        if not status:
+            status = f"{self.tabs.tabText(index)} — no model selected"
+        self.status_label.setText(status)
+
+    # --- Viewer ---
+
+    def _set_busy(self, busy: bool) -> None:
+        """Disable the tabs and every menu action while a 3D window is open."""
+        self.tabs.setEnabled(not busy)
+        self._sync_menu_enablement(enabled=not busy)
+
+    def _on_view_requested(self, _model) -> None:
+        """Handle a view request from the active model source"""
+        self.status_label.setText("Opening viewer...")
+        QApplication.processEvents()
+
+        viewer = ModelViewer(
+            on_closed=lambda v: self._on_viewer_closed(),
+            on_error=lambda v, msg: self._on_viewer_error(msg),
+        )
+
+        # Convert the active model to CADModelData via the core and feed it to
+        # the viewer (the core dispatches part vs assembly).
+        model_data = self._current_model_data()
+        if model_data is None:
+            self.status_label.setText("Error: Conversion failed")
+            return
+
+        if not viewer.set_mesh_from_dict(model_data):
+            self.status_label.setText("Error: Failed to load mesh")
+            return
+
+        self._set_busy(True)
+        self.status_label.setText(
+            "Viewer open - close viewer window to continue")
+
+        # Show viewer (blocking)
+        viewer.show_viewer()
+
+    def _on_viewer_error(self, message: str) -> None:
+        """Handle viewer error"""
+        self._set_busy(False)
+        messages.show_error(self, "Viewer Error", message)
+        self.status_label.setText("Error: Viewer failed")
+
+    def _on_viewer_closed(self) -> None:
+        """Called when the viewer window is closed"""
+        self._set_busy(False)
+        self.raise_()
+        self.activateWindow()
+        self.status_label.setText("Viewer closed. Ready to continue.")
+
+    # --- Menu callbacks ---
+
+    def _on_menu_view(self) -> None:
+        """Handle Model > View"""
+        source = self.active_source
+        if source is None:
+            return
+        source.request_view()
+
+    def _sync_core_model(self) -> bool:
+        """Build the active source's model and load it into the core.
+
+        The window owns the source (a widget); it hands the built model +
+        params to the toolkit-free core. Returns False if there's no model.
+        """
+        source = self.active_source
+        if source is None or not source.build_model():
+            return False
+        model = source.get_current_model()
+        name = source.get_selected_model_name() or "model"
+        if isinstance(model, cq.Assembly):
+            self._core.set_model(model, name)
+        else:
+            self._core.set_model(
+                model, name,
+                parameters=source.get_current_build_params(),
+                param_signature=source.get_current_build_signature(),
+            )
+        return True
+
+    def _current_model_data(self) -> Optional[dict]:
+        """Sync the active model into the core and return its CADModelData dict
+        for viewing/picking, or None (with an error box on conversion
+        failure)."""
+        if not self._sync_core_model():
+            return None
+        try:
+            return self._core.model_data()
+        except Exception as e:
+            messages.show_error(
+                self, "Conversion Error", f"Failed to convert model:\n{e}")
+            return None
+
+    def _on_menu_export(self) -> None:
+        """Handle Model > Export"""
+        source = self.active_source
+        if source is None:
+            return
+        if not self._sync_core_model():
+            return
+
+        model_name = source.get_selected_model_name() or "model"
+        result = ask_export_file(self, model_name,
+                                 initial_dir=self._last_save_dir)
+        if result is None:
+            self.status_label.setText("Export cancelled")
+            return
+
+        filename, fmt = result
+        self._last_save_dir = os.path.dirname(filename)
+        try:
+            self._core.export_model(filename, fmt)
+            self.status_label.setText(f"Exported to {Path(filename).name}")
+            messages.show_info(
+                self, "Export Successful", f"Model exported to:\n{filename}")
+        except Exception as e:
+            messages.show_error(self, "Export Error", f"Failed to export:\n{str(e)}")
+            self.status_label.setText("Error: Export failed")
+
+    def _on_menu_show_stats(self) -> None:
+        """Handle Mesh > Show Stats"""
+        stats = self._core.mesh_stats()
+        if stats is None:
+            return
+        MeshStatsDialog(stats, self).exec()
+
+    # --- Menu helper methods ---
+
+    def _sync_menu_enablement(self, enabled: bool = True) -> None:
+        """Update every menu action from current model and mesh state.
+
+        Args:
+            enabled: When False, all actions are forced off regardless of
+                state (used while a viewer is open).
+        """
+        source = self.active_source
+        has_model = source is not None and source.has_model()
+        has_mesh = self._core.has_mesh()
+        self.action_view.setEnabled(enabled and has_model)
+        self.action_export.setEnabled(enabled and has_model)
+        self.action_pick_faces.setEnabled(enabled and has_model)
+        self.action_edit_face_selection.setEnabled(
+            enabled and bool(self._picked_faces))
+        self.action_pick_vertices.setEnabled(enabled and has_model)
+        self.action_edit_vertex_selection.setEnabled(
+            enabled and bool(self._picked_vertices))
+        self.action_pick_edges.setEnabled(enabled and has_model)
+        self.action_edit_edge_selection.setEnabled(
+            enabled and bool(self._picked_edges))
+        self.action_create_mesh.setEnabled(enabled and has_model)
+        self.action_view_mesh.setEnabled(enabled and has_mesh)
+        self.action_save_mesh.setEnabled(enabled and has_mesh)
+        self.action_show_stats.setEnabled(enabled and has_mesh)
+        for action in self._unported_actions:
+            action.setEnabled(False)
+
+    def _invalidate_selections(self) -> None:
+        """Drop the held mesh and all picks/owners/refinements, then refresh
+        menu enablement.
+
+        Called whenever the active model changes — a parameter or model-type
+        change, a tab switch, or a STEP import. Persistent face/vertex/edge IDs
+        can shift when topology changes, so stale picks are dropped to avoid
+        silently writing wrong MeshEntityContainers.
+        """
+        self._core.finalize()
+        self._picked_faces = []
+        self._picked_vertices = []
+        self._picked_edges = []
+        self._cap_face = None
+        self._refinements = []
+        self._mesh_settings = None
+        self._sync_menu_enablement()
+
+    def _on_status_changed(self, source, message: str) -> None:
+        """Show a source's status change.
+
+        Filters out emissions from an inactive tab so they don't overwrite the
+        active tab's status display.
+        """
+        if source is not self.active_source:
+            return
+        self.status_label.setText(message)
+        self._sync_menu_enablement()
+
+    def closeEvent(self, event) -> None:
+        """Clean up mesh resources when the window closes"""
+        self._core.finalize()
+        super().closeEvent(event)
+
+
+class MeshStatsDialog(QDialog):
+    """Mesh > Show Stats: a two-column table of mesh statistics."""
+
+    def __init__(self, stats: dict, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Mesh Statistics")
+
+        rows = [
+            ("Nodes", str(stats['node_count'])),
+            ("Elements", str(stats['element_count'])),
+            ("Element Types", str(stats['element_types'])),
+        ]
+        if "warning" in stats:
+            rows.append(("Warning", stats["warning"]))
+        self.rows = rows
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(20)
+        grid.setVerticalSpacing(8)
+        for i, (prop, value) in enumerate(rows):
+            prop_label = QLabel(prop)
+            bold = QFont(prop_label.font())
+            bold.setBold(True)
+            prop_label.setFont(bold)
+            grid.addWidget(prop_label, i, 0)
+
+            val_label = QLabel(value)
+            val_label.setTextFormat(Qt.TextFormat.PlainText)
+            val_label.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse)
+            grid.addWidget(val_label, i, 1)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.reject)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 15, 20, 15)
+        layout.addLayout(grid)
+        layout.addWidget(buttons)

@@ -4,7 +4,9 @@ Toolkit-free: the dialogs show these filters and route on the chosen filter's
 format key; the helpers here fix up the typed filename to match.
 """
 
-# Each filter entry is (display_name, [glob_patterns...], format_key).
+# Each filter entry is (display_name, [glob_patterns...], format_key). The
+# display name ends in "(<patterns separated by spaces>)" — Qt parses the
+# patterns out of it, so no commas.
 # format_key disambiguates filters that share an extension (e.g. two .json
 # variants); callers route on this key rather than the file extension.
 MESH_FILTERS = [
@@ -14,7 +16,7 @@ MESH_FILTERS = [
 ]
 
 EXPORT_FILTERS = [
-    ("STEP files (*.step, *.stp)", ["*.step", "*.stp"], "step"),
+    ("STEP files (*.step *.stp)", ["*.step", "*.stp"], "step"),
     ("JSON files (*.json)", ["*.json"], "json"),
 ]
 
@@ -22,15 +24,16 @@ OPEN_FILTERS = [
     ("JSON files (*.json)", ["*.json"]),
     ("MeshData XML (*.xml)", ["*.xml"]),
     ("Gmsh mesh (*.msh)", ["*.msh"]),
-    ("STEP files (*.step, *.stp)", ["*.step", "*.stp"]),
+    ("STEP files (*.step *.stp)", ["*.step", "*.stp"]),
 ]
 
 ALL_SUPPORTED = "All supported formats"
 
 
 def all_patterns(filters):
-    """Every glob pattern in ``filters``, in order (the "All supported" filter)."""
-    return [p for entry in filters for p in entry[1]]
+    """Every distinct glob pattern in ``filters``, in order (the "All supported"
+    filter)."""
+    return list(dict.fromkeys(p for entry in filters for p in entry[1]))
 
 
 def default_extension(entry):

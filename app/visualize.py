@@ -113,7 +113,7 @@ def main():
     path = args.file
     if not path:
         # Only the no-argument case needs a GUI toolkit.
-        from dialogs import ask_open_file
+        from gui.file_dialogs import ask_open_file
         path = ask_open_file()
     if not path:
         print("No file selected.")

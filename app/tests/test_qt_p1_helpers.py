@@ -100,9 +100,17 @@ def test_filter_tables():
     assert [f[2] for f in EXPORT_FILTERS] == ["step", "json"]
     assert [f[0] for f in OPEN_FILTERS] == [
         "JSON files (*.json)", "MeshData XML (*.xml)", "Gmsh mesh (*.msh)",
-        "STEP files (*.step, *.stp)"]
+        "STEP files (*.step *.stp)"]
     assert ALL_SUPPORTED == "All supported formats"
     assert all_patterns(EXPORT_FILTERS) == ["*.step", "*.stp", "*.json"]
+    assert all_patterns(MESH_FILTERS) == ["*.msh", "*.json"]   # no duplicates
+
+
+@pytest.mark.parametrize("entry", MESH_FILTERS + EXPORT_FILTERS + OPEN_FILTERS)
+def test_display_names_end_with_their_patterns(entry):
+    """Qt reads a filter's patterns from the "(...)" in its name, split on
+    spaces; a comma there would become part of the extension."""
+    assert entry[0].endswith(f"({' '.join(entry[1])})")
 
 
 @pytest.mark.parametrize("filters, name, idx, expected", [

@@ -2,7 +2,7 @@
 
 The pyvista window is never opened: ``show_pick_viewer`` is monkeypatched with a
 fake that records its call and picks one face. Also pins that ``visualize.py``
-no longer drags in the GTK dialogs when it is given a file.
+loads no GUI toolkit when it is given a file.
 """
 import subprocess
 import sys
@@ -106,7 +106,8 @@ def test_visualize_with_a_file_needs_no_gui_toolkit():
     """visualize.py imports its open-file dialog only when given no file."""
     code = (
         "import visualize, sys\n"
-        "leaked = [m for m in ('gi', 'dialogs') if m in sys.modules]\n"
+        "leaked = [m for m in ('gi', 'PySide6', 'gui.file_dialogs')\n"
+        "          if m in sys.modules]\n"
         "assert not leaked, leaked\n"
         "print('clean')\n"
     )

@@ -19,6 +19,10 @@ if APP_DIR not in sys.path:
 # Windows encodes with cp1252.
 os.environ["PYTHONIOENCODING"] = "utf-8"
 
+# Qt GUI tests run on the offscreen platform: no display needed, same on Linux
+# and Windows. setdefault so `QT_QPA_PLATFORM=xcb pytest ...` can show them.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
 import cadquery as cq
 from exporter.step_exporter import export as step_export
 from models.assemblies import get_assembly_function
