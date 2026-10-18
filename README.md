@@ -276,6 +276,7 @@ app/
   mesh_step_model.sh / .bat #   wrappers that run it in the conda env
   visualize.py              # CLI: open viewer for any supported format
   visualize.vbs / .bat      #   Windows launchers (no console / cmd)
+  _find_conda.bat           # locates conda for all the .bat files
   assembly.py               # YAML assembly loader
 
   models/
