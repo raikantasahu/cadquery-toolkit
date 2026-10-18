@@ -305,10 +305,10 @@ class CadQueryApp(Gtk.Window):
         while Gtk.events_pending():
             Gtk.main_iteration()
 
-        # Create viewer widget
-        viewer = ModelViewer()
-        viewer.connect('viewer-closed', lambda v: self._on_viewer_closed())
-        viewer.connect('error', lambda v, msg: self._on_viewer_error(msg))
+        viewer = ModelViewer(
+            on_closed=lambda v: self._on_viewer_closed(),
+            on_error=lambda v, msg: self._on_viewer_error(msg),
+        )
 
         # Convert the active model to CADModelData via the core and feed it to
         # the viewer (the core dispatches part vs assembly).
@@ -409,9 +409,10 @@ class CadQueryApp(Gtk.Window):
         if model_data is None:
             return
 
-        viewer = ModelViewer()
-        viewer.connect('viewer-closed', lambda v: on_closed(v))
-        viewer.connect('error', lambda v, msg: self._on_viewer_error(msg))
+        viewer = ModelViewer(
+            on_closed=on_closed,
+            on_error=lambda v, msg: self._on_viewer_error(msg),
+        )
 
         if not viewer.set_mesh_from_dict(model_data, with_face_index=True):
             self.status_label.set_text("Error: Failed to load model")

@@ -11,6 +11,11 @@ import gi
 gi.require_version('Gtk', '3.0')
 from gi.repository import Gdk, Gtk
 
+from gui.refinements import (
+    COL_ANCHOR, COL_FINE, COL_RADIUS, COL_SCOPE,
+    mesh_settings_values, parse_positive, region_to_row,
+)
+
 # Custom dialog responses. The caller closes the dialog, runs a picker, and
 # reopens with ``initial`` + ``refinements`` set so other settings survive the
 # round-trip.
@@ -20,9 +25,15 @@ RESPONSE_ADD_CONTACT = 3       # pick a vertex, add a contact refinement region
 RESPONSE_ADD_LOCAL_EDGE = 4    # pick an edge, add a local refinement region
 RESPONSE_ADD_CONTACT_EDGE = 5  # pick an edge, add a contact refinement region
 
-# Refinement-region table columns. The anchor is a vertex (V#) or edge (E#)
-# PID; _COL_KIND records which so a region serializes to vertex_pid/edge_pid.
-_COL_SCOPE, _COL_ANCHOR, _COL_FINE, _COL_RADIUS, _COL_LABEL, _COL_KIND = range(6)
+# dialog.run() result -> the result dict's '_action'; anything else is a cancel.
+_ACTION_FOR_RESPONSE = {
+    RESPONSE_PICK_CAP: 'pick_cap',
+    RESPONSE_ADD_LOCAL: 'add_local',
+    RESPONSE_ADD_CONTACT: 'add_contact',
+    RESPONSE_ADD_LOCAL_EDGE: 'add_local_edge',
+    RESPONSE_ADD_CONTACT_EDGE: 'add_contact_edge',
+    int(Gtk.ResponseType.OK): 'ok',
+}
 
 
 def ask_mesh_settings(parent, cap_face_pid=None, refinements=None, initial=None):
@@ -138,15 +149,7 @@ def ask_mesh_settings(parent, cap_face_pid=None, refinements=None, initial=None)
     # scope, anchor pid, fine, radius, label, kind (all str)
     store = Gtk.ListStore(str, str, str, str, str, str)
     for r in refinements:
-        is_edge = bool(r.get('edge_pid'))
-        store.append([
-            r.get('scope', ''),
-            r.get('edge_pid') or r.get('vertex_pid', ''),
-            f"{float(r.get('fine_size', 0.5)):g}",
-            f"{float(r.get('radius', 2.0)):g}",
-            r.get('edge_label') or r.get('vertex_label', ''),
-            'edge' if is_edge else 'vertex',
-        ])
+        store.append(region_to_row(r))
 
     tree = Gtk.TreeView(model=store)
     tree.set_tooltip_text(
@@ -160,11 +163,9 @@ def ask_mesh_settings(parent, cap_face_pid=None, refinements=None, initial=None)
     active_edit = {}
 
     def _set_cell(path, col, text):
-        try:
-            if float(text) > 0:
-                store[path][col] = f"{float(text):g}"
-        except (TypeError, ValueError):
-            pass  # reject non-numeric / non-positive; keep prior value
+        normalized = parse_positive(text)
+        if normalized is not None:  # else keep the prior value
+            store[path][col] = normalized
 
     def _flush_edit():
         if {'path', 'col', 'text'} <= active_edit.keys():
@@ -203,10 +204,10 @@ def ask_mesh_settings(parent, cap_face_pid=None, refinements=None, initial=None)
         renderer.connect("editing-canceled", _on_canceled)
 
     for title, col, editable in (
-            ("Scope", _COL_SCOPE, False),
-            ("Anchor", _COL_ANCHOR, False),
-            ("Fine Size", _COL_FINE, True),
-            ("Refine Radius", _COL_RADIUS, True)):
+            ("Scope", COL_SCOPE, False),
+            ("Anchor", COL_ANCHOR, False),
+            ("Fine Size", COL_FINE, True),
+            ("Refine Radius", COL_RADIUS, True)):
         renderer = Gtk.CellRendererText()
         if editable:
             _attach_editable(renderer, col)
@@ -305,65 +306,19 @@ def ask_mesh_settings(parent, cap_face_pid=None, refinements=None, initial=None)
                               else 0)
     response = dialog.run()
 
-    mesh_type = mesh_type_combo.get_active_text()
-    sag_enabled = sag_check.get_active()
-    extrude_enabled = mesh_type == "hex8" and extrude_check.get_active()
-
-    # Serialize the region table (flush any in-progress cell edit first).
+    # Serialize the dialog (flush any in-progress cell edit first).
     _flush_edit()
-    regions = []
-    for row in store:
-        try:
-            fine = float(row[_COL_FINE])
-            radius = float(row[_COL_RADIUS])
-        except (TypeError, ValueError):
-            continue
-        region = {'scope': row[_COL_SCOPE], 'fine_size': fine,
-                  'radius': radius}
-        if row[_COL_KIND] == 'edge':
-            region['edge_pid'] = row[_COL_ANCHOR]
-            region['edge_label'] = row[_COL_LABEL]
-        else:
-            region['vertex_pid'] = row[_COL_ANCHOR]
-            region['vertex_label'] = row[_COL_LABEL]
-        regions.append(region)
-
-    values = {
-        'mesh_type': mesh_type,
-        'element_size': element_size_spin.get_value(),
-        'sag_enabled': sag_enabled,
-        'sag_value': sag_spin.get_value(),
-        'relative_sag_tolerance': sag_spin.get_value() if sag_enabled else None,
-        'extrude_enabled': extrude_enabled,
-        'num_layers': int(layers_spin.get_value()),
-        # Refinement is suppressed while extruding (mutually exclusive), but the
-        # rows are kept so they survive a toggle / round-trip.
-        'refinements': [] if extrude_enabled else regions,
-        '_all_refinements': regions,
-        'active_tab': notebook.get_current_page(),
-    }
-    dialog.destroy()
-
-    if response == RESPONSE_PICK_CAP:
-        values['_action'] = 'pick_cap'
-        return values
-    if response == RESPONSE_ADD_LOCAL:
-        values['_action'] = 'add_local'
-        return values
-    if response == RESPONSE_ADD_CONTACT:
-        values['_action'] = 'add_contact'
-        return values
-    if response == RESPONSE_ADD_LOCAL_EDGE:
-        values['_action'] = 'add_local_edge'
-        return values
-    if response == RESPONSE_ADD_CONTACT_EDGE:
-        values['_action'] = 'add_contact_edge'
-        return values
-    if response != Gtk.ResponseType.OK:
-        return None
-    values['_action'] = 'ok'
-    values['extrusion'] = (
-        {'cap_face': cap_face_pid, 'num_layers': values['num_layers']}
-        if extrude_enabled else None
+    values = mesh_settings_values(
+        action=_ACTION_FOR_RESPONSE.get(response),
+        mesh_type=mesh_type_combo.get_active_text(),
+        element_size=element_size_spin.get_value(),
+        sag_enabled=sag_check.get_active(),
+        sag_value=sag_spin.get_value(),
+        extrude_checked=extrude_check.get_active(),
+        num_layers=layers_spin.get_value(),
+        rows=[list(row) for row in store],
+        active_tab=notebook.get_current_page(),
+        cap_face_pid=cap_face_pid,
     )
+    dialog.destroy()
     return values

@@ -26,7 +26,6 @@ import sys
 import gmsh
 
 from converter import step_model_to_cadmodeldata
-from dialogs import ask_open_file
 from importer import step_importer
 from mesher import (
     gmsh_to_pyvista,
@@ -111,7 +110,11 @@ def main():
     )
     args = parser.parse_args()
 
-    path = args.file or ask_open_file()
+    path = args.file
+    if not path:
+        # Only the no-argument case needs a GUI toolkit.
+        from dialogs import ask_open_file
+        path = ask_open_file()
     if not path:
         print("No file selected.")
         sys.exit(0)

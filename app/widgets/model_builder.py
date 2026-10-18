@@ -17,8 +17,9 @@ gi.require_version('Gtk', '3.0')
 from gi.repository import Gtk, GObject, Pango
 
 import inspect
-from typing import get_origin, get_args, Union, Optional, Callable, Dict, Any
+from typing import Optional, Callable, Dict
 
+from gui.params import convert_value, type_name
 from widgets._helpers import make_view_model_button
 
 
@@ -158,83 +159,6 @@ class ModelBuilder(Gtk.Box):
 
         self.pack_start(button_box, False, False, 0)
 
-    def _get_type_name(self, annotation) -> str:
-        """Get human-readable type name from annotation"""
-        if annotation == inspect.Parameter.empty:
-            return ""
-
-        origin = get_origin(annotation)
-        if origin is Union:
-            args = get_args(annotation)
-            non_none_args = [a for a in args if a is not type(None)]
-            if len(non_none_args) == 1:
-                return f"{non_none_args[0].__name__}?"
-            return str(annotation)
-
-        if hasattr(annotation, '__name__'):
-            return annotation.__name__
-        return str(annotation)
-
-    def _convert_value(self, value_str: str, annotation, param_name: str, has_default: bool):
-        """Convert string to appropriate Python type"""
-        value_str = value_str.strip()
-
-        if not value_str:
-            origin = get_origin(annotation)
-            if origin is Union:
-                args = get_args(annotation)
-                if type(None) in args:
-                    return None
-            if has_default:
-                return None
-            raise ValueError(f"Parameter '{param_name}' is required")
-
-        if value_str.lower() in ('none', 'null'):
-            return None
-
-        if annotation == bool:
-            if value_str.lower() in ('true', 'yes', '1'):
-                return True
-            elif value_str.lower() in ('false', 'no', '0'):
-                return False
-            raise ValueError(f"Parameter '{param_name}' expects boolean")
-
-        if annotation == int:
-            try:
-                return int(value_str)
-            except ValueError:
-                raise ValueError(f"Parameter '{param_name}' expects integer")
-
-        if annotation == float:
-            try:
-                return float(value_str)
-            except ValueError:
-                raise ValueError(f"Parameter '{param_name}' expects number")
-
-        if annotation == str:
-            return value_str
-
-        origin = get_origin(annotation)
-        if origin is Union:
-            args = get_args(annotation)
-            non_none_args = [a for a in args if a is not type(None)]
-            if non_none_args:
-                return self._convert_value(value_str, non_none_args[0], param_name, has_default)
-
-        if annotation == inspect.Parameter.empty:
-            if value_str.lower() in ('none', 'null'):
-                return None
-            if value_str.lower() in ('true', 'yes'):
-                return True
-            if value_str.lower() in ('false', 'no'):
-                return False
-            try:
-                return float(value_str) if '.' in value_str else int(value_str)
-            except ValueError:
-                return value_str
-
-        return value_str
-
     def _on_function_changed(self, combo) -> None:
         """Handle model type selection"""
         func_name = combo.get_active_text()
@@ -263,9 +187,9 @@ class ModelBuilder(Gtk.Box):
         if sig.parameters:
             row = 0
             for param_name, param in sig.parameters.items():
-                type_name = self._get_type_name(param.annotation)
+                shown_type = type_name(param.annotation)
 
-                label_text = f"{param_name} ({type_name}):" if type_name else f"{param_name}:"
+                label_text = f"{param_name} ({shown_type}):" if shown_type else f"{param_name}:"
                 label = Gtk.Label(label=label_text)
                 label.set_halign(Gtk.Align.END)
                 self.params_grid.attach(label, 0, row, 1, 1)
@@ -315,7 +239,7 @@ class ModelBuilder(Gtk.Box):
                     value_str = self.param_entries[param_name].get_text()
                     has_default = param.default != inspect.Parameter.empty
 
-                    converted = self._convert_value(
+                    converted = convert_value(
                         value_str,
                         param.annotation,
                         param_name,

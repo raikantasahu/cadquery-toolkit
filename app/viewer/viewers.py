@@ -2,7 +2,7 @@
 
 Each ``show_*`` builds a pyvista Plotter, lays out actors, attaches the shared
 scene scaffold and (where relevant) a picker, and blocks on ``plotter.show()``.
-GTK-free; the GObject controller (``viewer.model_viewer.ModelViewer``) drives
+Toolkit-free; the controller (``viewer.model_viewer.ModelViewer``) drives
 these.
 """
 from typing import Any, Dict, List

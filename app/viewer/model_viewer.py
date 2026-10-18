@@ -1,22 +1,17 @@
-"""model_viewer.py - GTK ModelViewer controller.
+"""model_viewer.py - ModelViewer controller.
 
-The GObject wrapper around the pyvista viewers: loads a mesh, opens the right
+A toolkit-free wrapper around the pyvista viewers: loads a mesh, opens the right
 viewer window (delegating to ``viewer.viewers``), and exposes picks via
-signals/properties for the GTK app. The rendering/picking internals live in
-the GTK-free sibling modules (style/picking/scene/viewers).
+callbacks/properties for the GUI. The rendering/picking internals live in the
+sibling modules (style/picking/scene/viewers).
 
 Usage:
-    viewer = ModelViewer()
-    viewer.connect('viewer-closed', on_viewer_closed)
+    viewer = ModelViewer(on_closed=on_viewer_closed)
     viewer.set_mesh_from_dict(model_data)
     viewer.show_viewer()
 """
-import gi
-gi.require_version('Gtk', '3.0')
-from gi.repository import GObject, GLib
-
 import pyvista as pv
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from model.tessellation import (
     create_polydata_from_model_data,
@@ -30,34 +25,31 @@ from .viewers import (
 )
 
 
-class ModelViewer(GObject.Object):
+class ModelViewer:
     """
-    GTK-compatible widget for 3D model viewing.
+    Controller for 3D model viewing, independent of any GUI toolkit.
 
-    This widget manages a PyVista plotter window and emits signals
-    for GTK integration. The 3D view opens in a separate window.
+    Manages a PyVista plotter window (the 3D view opens in a separate
+    window) and reports events through optional callbacks:
 
-    Signals:
-        viewer-opened: Emitted when viewer window opens
-        viewer-closed: Emitted when viewer window closes
-        mesh-loaded: Emitted when a mesh is successfully loaded
-            Args: info (dict) - mesh information
-        error: Emitted when an error occurs
-            Args: message (str)
+        on_opened(viewer): the viewer window is about to open
+        on_closed(viewer): the viewer window closed (picks are stored)
+        on_mesh_loaded(viewer, info): a mesh loaded; info is a dict
+        on_error(viewer, message): an error occurred
     """
 
-    __gtype_name__ = 'ModelViewerWidget'
-
-    __gsignals__ = {
-        'viewer-opened': (GObject.SignalFlags.RUN_FIRST, None, ()),
-        'viewer-closed': (GObject.SignalFlags.RUN_FIRST, None, ()),
-        'mesh-loaded': (GObject.SignalFlags.RUN_FIRST, None, (object,)),
-        'error': (GObject.SignalFlags.RUN_FIRST, None, (str,)),
-    }
-
-    def __init__(self):
-        """Initialize the ModelViewerWidget"""
-        super().__init__()
+    def __init__(
+        self,
+        on_opened: Optional[Callable] = None,
+        on_closed: Optional[Callable] = None,
+        on_mesh_loaded: Optional[Callable] = None,
+        on_error: Optional[Callable] = None,
+    ):
+        """Initialize the ModelViewer with optional event callbacks."""
+        self.on_opened = on_opened
+        self.on_closed = on_closed
+        self.on_mesh_loaded = on_mesh_loaded
+        self.on_error = on_error
 
         self._mesh = None
         # When the viewer is loaded with pick mode in mind, we also keep
@@ -113,10 +105,10 @@ class ModelViewer(GObject.Object):
                     data, with_face_index=with_face_index)
                 self._is_volumetric = False
             info = self.get_mesh_info()
-            self.emit('mesh-loaded', info)
+            self._notify(self.on_mesh_loaded, info)
             return True
         except Exception as e:
-            self.emit('error', f"Failed to create mesh: {str(e)}")
+            self._notify(self.on_error, f"Failed to create mesh: {str(e)}")
             return False
 
     def set_mesh_from_pyvista(self, mesh) -> bool:
@@ -134,10 +126,10 @@ class ModelViewer(GObject.Object):
             self._parts = None
             self._is_volumetric = isinstance(mesh, pv.UnstructuredGrid)
             info = self.get_mesh_info()
-            self.emit('mesh-loaded', info)
+            self._notify(self.on_mesh_loaded, info)
             return True
         except Exception as e:
-            self.emit('error', f"Failed to set mesh: {str(e)}")
+            self._notify(self.on_error, f"Failed to set mesh: {str(e)}")
             return False
 
     # =========================================================================
@@ -168,11 +160,11 @@ class ModelViewer(GObject.Object):
                 pick replaces the previous). Only meaningful when ``pick_faces``.
         """
         if self._mesh is None and self._parts is None:
-            self.emit('error', "No mesh loaded. Call set_mesh_from_dict() first.")
+            self._notify(self.on_error, "No mesh loaded. Call set_mesh_from_dict() first.")
             return
 
         self._is_open = True
-        self.emit('viewer-opened')
+        self._notify(self.on_opened)
         pick_state = (
             {'picks': list(initial_picks or [])} if pick_faces else None
         )
@@ -196,12 +188,12 @@ class ModelViewer(GObject.Object):
             self._is_open = False
             if pick_state is not None:
                 self._last_picks = list(pick_state['picks'])
-            GLib.idle_add(self._emit_closed)
+            self._notify(self.on_closed)
 
-    def _emit_closed(self) -> bool:
-        """Emit viewer-closed signal (called via GLib.idle_add)"""
-        self.emit('viewer-closed')
-        return False  # Don't repeat
+    def _notify(self, callback: Optional[Callable], *args) -> None:
+        """Call an event callback with this viewer first, if it is set."""
+        if callback is not None:
+            callback(self, *args)
 
     # =========================================================================
     # Properties and Info

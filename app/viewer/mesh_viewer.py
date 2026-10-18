@@ -18,11 +18,10 @@ def show_mesh(ugrid, on_closed=None, on_error=None):
     Returns:
         True if the viewer opened successfully, False otherwise.
     """
-    viewer = ModelViewer()
-    if on_closed:
-        viewer.connect('viewer-closed', lambda v: on_closed())
-    if on_error:
-        viewer.connect('error', lambda v, msg: on_error(msg))
+    viewer = ModelViewer(
+        on_closed=(lambda v: on_closed()) if on_closed else None,
+        on_error=(lambda v, msg: on_error(msg)) if on_error else None,
+    )
 
     if not viewer.set_mesh_from_pyvista(ugrid):
         return False
