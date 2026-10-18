@@ -10,6 +10,10 @@ import os
 import subprocess
 import sys
 
+from helpers import requires_gtk
+
+pytestmark = requires_gtk
+
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Subprocess: block cadquery via an import hook, then import app_gtk and confirm

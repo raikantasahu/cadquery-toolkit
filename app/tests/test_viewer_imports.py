@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 
+from helpers import requires_gtk
 from viewer.picking import _next_auto_pick_number
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -36,6 +37,7 @@ def test_pure_viewer_modules_do_not_pull_gtk():
     assert "clean" in r.stdout
 
 
+@requires_gtk
 def test_model_viewer_resolves_lazily():
     """The package still exposes the public names — they just load on access."""
     code = (

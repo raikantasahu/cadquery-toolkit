@@ -16,11 +16,26 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 os.environ['NO_AT_BRIDGE'] = '1'
 
-import gi
-gi.require_version('Gtk', '3.0')
-from gi.repository import Gtk, Gdk, Pango
+# Without GTK there is no dialog to show and no window class to define, so a
+# missing gi fails here — with a message that says what to do instead.
+try:
+    import gi
+    gi.require_version('Gtk', '3.0')
+    from gi.repository import Gtk, Gdk, Pango
+except (ImportError, ValueError) as _gtk_exc:
+    if sys.platform.startswith("linux"):
+        _hint = ("Install it into the conda env: "
+                 "conda install -c conda-forge gtk3 pygobject")
+    else:
+        _hint = "The GTK GUI is Linux-only for now."
+    raise ImportError(
+        f"The GUI needs GTK 3 and PyGObject (gi): {_gtk_exc}. {_hint} "
+        "The command-line tools work without it: app_cli.py, "
+        "mesh_step_model.py, step_to_cadmodeldata.py."
+    ) from _gtk_exc
 
 from pathlib import Path
 from typing import Optional
@@ -929,12 +944,18 @@ def _show_import_error(exc: ImportError) -> None:
     dialog.destroy()
 
 
+def _configure_linux_display() -> None:
+    """Default to the local X display when launched without one (Linux only)."""
+    if not sys.platform.startswith("linux"):
+        return
+    if 'DISPLAY' not in os.environ or not os.environ['DISPLAY']:
+        os.environ['DISPLAY'] = ':0'
+
+
 def main():
     logging.basicConfig(
         level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    # Default to the local X display when launched without one
-    if 'DISPLAY' not in os.environ or not os.environ['DISPLAY']:
-        os.environ['DISPLAY'] = ':0'
+    _configure_linux_display()
 
     # A dependency was missing at import (guarded block above): report it loudly
     # to stderr (developers) and via a friendly dialog (users), then exit.
