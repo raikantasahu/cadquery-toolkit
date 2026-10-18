@@ -30,11 +30,13 @@ Example config (mesh_config.yaml):
         radius: 1.0
 
     output:
-      format: xml             # xml, json (MeshData formats), or msh
+      format: xml             # xml, json (MeshData formats), or msh;
+                              # an -o extension overrides it
 """
 
 import argparse
 import logging
+import sys
 from pathlib import Path
 
 import yaml
@@ -51,6 +53,7 @@ _FORMAT_EXTENSIONS = {
     "json": ".json",
     "msh": ".msh",
 }
+_EXTENSION_FORMATS = {ext: fmt for fmt, ext in _FORMAT_EXTENSIONS.items()}
 
 
 def _parse_refinements(mesh_cfg, parser):
@@ -220,8 +223,9 @@ def main():
                         help="Path to a YAML mesh config file")
     parser.add_argument(
         "-o", "--output",
-        help="Output path; its extension must match the config format "
-             "(defaults to <input>.<ext> based on config format)",
+        help="Output path; its extension (.xml, .json, .msh) sets the format, "
+             "overriding the config (defaults to <input>.<ext> based on "
+             "config format)",
     )
     parser.add_argument(
         "--name",
@@ -313,12 +317,16 @@ def main():
     # --- Resolve output path ---
     if args.output:
         output_path = Path(args.output)
-        expected_ext = _FORMAT_EXTENSIONS[output_format]
-        if output_path.suffix.lower() != expected_ext:
+        ext_format = _EXTENSION_FORMATS.get(output_path.suffix.lower())
+        if ext_format is None:
             parser.error(
-                f"--output '{output_path}' does not end in '{expected_ext}', "
-                f"but the config's output.format is '{output_format}'; "
-                f"change the extension or output.format to match")
+                f"--output '{output_path}' must end in one of: "
+                f"{', '.join(_EXTENSION_FORMATS)}")
+        if ext_format != output_format:
+            print(f"Note: writing {ext_format} to match --output "
+                  f"'{output_path}' (the config's output.format is "
+                  f"'{output_format}')", file=sys.stderr)
+            output_format = ext_format
     else:
         output_path = input_path.with_suffix(_FORMAT_EXTENSIONS[output_format])
 
