@@ -174,6 +174,10 @@ python mesh_step_model.py input.step mesh_config.yaml -o output.json
 python mesh_step_model.py input.step mesh_config.yaml --name my_part
 ```
 
+The config's `output.format` (`xml`, `json` or `msh`) chooses the file format;
+an `-o` path must end in the matching extension (`.xml`, `.json`, `.msh`), or
+the CLI stops with an error before meshing.
+
 For callers that don't run inside the conda env (other tools, scripts), the
 wrappers activate it and pass all arguments through, returning the CLI's exit
 code:

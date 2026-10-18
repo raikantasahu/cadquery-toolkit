@@ -220,7 +220,8 @@ def main():
                         help="Path to a YAML mesh config file")
     parser.add_argument(
         "-o", "--output",
-        help="Output path (defaults to <input>.<ext> based on config format)",
+        help="Output path; its extension must match the config format "
+             "(defaults to <input>.<ext> based on config format)",
     )
     parser.add_argument(
         "--name",
@@ -312,6 +313,12 @@ def main():
     # --- Resolve output path ---
     if args.output:
         output_path = Path(args.output)
+        expected_ext = _FORMAT_EXTENSIONS[output_format]
+        if output_path.suffix.lower() != expected_ext:
+            parser.error(
+                f"--output '{output_path}' does not end in '{expected_ext}', "
+                f"but the config's output.format is '{output_format}'; "
+                f"change the extension or output.format to match")
     else:
         output_path = input_path.with_suffix(_FORMAT_EXTENSIONS[output_format])
 

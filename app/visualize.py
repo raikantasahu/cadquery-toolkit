@@ -37,6 +37,13 @@ from model.tessellation import create_polydata_from_model_data
 from viewer import show_pyvista
 
 
+def _starts_with_xml(path):
+    """True if the file's first non-blank character is '<'."""
+    with open(path, "rb") as f:
+        head = f.read(64).lstrip(b"\xef\xbb\xbf \t\r\n")
+    return head.startswith(b"<")
+
+
 def load_file(path):
     """Load a file and return (pyvista_mesh, title, is_volumetric)."""
     ext = path.rsplit('.', 1)[-1].lower() if '.' in path else ''
@@ -62,6 +69,13 @@ def load_file(path):
         return meshdata_to_pyvista(data), title, True
 
     if ext == 'json':
+        if _starts_with_xml(path):
+            print(f"WARNING: {path} contains XML, not JSON (a MeshData XML file "
+                  "saved with a .json extension?); reading it as MeshData XML.",
+                  file=sys.stderr)
+            data = meshdata_xml_to_dict(path)
+            return meshdata_to_pyvista(data), data.get('owner') or path, True
+
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
 
