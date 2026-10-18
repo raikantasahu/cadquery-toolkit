@@ -932,12 +932,9 @@ def _show_import_error(exc: ImportError) -> None:
 def main():
     logging.basicConfig(
         level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    # Set environment for Mesa rendering if needed
+    # Default to the local X display when launched without one
     if 'DISPLAY' not in os.environ or not os.environ['DISPLAY']:
         os.environ['DISPLAY'] = ':0'
-
-    os.environ.setdefault('__GLX_VENDOR_LIBRARY_NAME', 'mesa')
-    os.environ.setdefault('LIBGL_ALWAYS_SOFTWARE', '1')
 
     # A dependency was missing at import (guarded block above): report it loudly
     # to stderr (developers) and via a friendly dialog (users), then exit.
