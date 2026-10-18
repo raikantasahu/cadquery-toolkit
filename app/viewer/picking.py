@@ -6,7 +6,7 @@ entity under the cursor; a left drag still rotates the camera. A single
 re-highlight, click wiring); one thin ``_setup_multi_*_picking`` wrapper per
 entity kind supplies the three things that genuinely differ — how a click
 resolves to an entity index, how the pick is highlighted, and the label wording.
-GTK-free (pyvista + vtk + numpy); the window-composition layer
+GUI-toolkit-free (pyvista + vtk + numpy); the window-composition layer
 (``viewer.viewers``) calls the wrappers.
 """
 from typing import Any, Dict, List

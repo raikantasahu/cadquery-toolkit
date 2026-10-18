@@ -4,30 +4,13 @@ The oracle is geometric and computed directly from gmsh / CADModelData — it
 never trusts entity tags/PIDs, which are the thing under test.
 """
 import contextlib
-import importlib.util
-import sys
 
 import cadquery as cq
 import gmsh
 import numpy as np
-import pytest
 
 from converter import assembly_to_modeldata, part_to_modeldata
 from model.tessellation import create_polydatas_per_part
-
-
-def _gtk_skip_reason():
-    if not sys.platform.startswith("linux"):
-        return "GTK GUI is Linux-only"
-    if importlib.util.find_spec("gi") is None:
-        return "GTK GUI stack not installed (conda install -c conda-forge gtk3 pygobject)"
-    return None
-
-
-# Marks tests that import the GTK GUI layer (gi, app_gtk, viewer.model_viewer).
-_GTK_SKIP_REASON = _gtk_skip_reason()
-requires_gtk = pytest.mark.skipif(_GTK_SKIP_REASON is not None,
-                                  reason=_GTK_SKIP_REASON or "")
 
 
 @contextlib.contextmanager

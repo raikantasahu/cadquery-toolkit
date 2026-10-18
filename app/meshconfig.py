@@ -1,4 +1,4 @@
-"""Shared mesh-config parsing for the CLIs (GTK-free).
+"""Shared mesh-config parsing for the CLIs (GUI-toolkit-free).
 
 The registry CLI (app_cli) and the STEP CLI (mesh_step_model) parse the same
 ``mesh`` block — element type, size, sag tolerance — the same way, against the

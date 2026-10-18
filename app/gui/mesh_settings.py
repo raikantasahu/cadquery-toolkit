@@ -7,7 +7,7 @@ mesher can be given several regions at once; per-part controls will later become
 their own tab (see docs/plans/Part-Specific-Mesh-Controls.md).
 
 The result dict is built by the toolkit-free ``gui.refinements``, so it is the
-same one the GTK dialog returned.
+same one the former GTK dialog returned.
 """
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox,

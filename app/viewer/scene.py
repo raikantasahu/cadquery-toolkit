@@ -2,7 +2,7 @@
 
 ``_setup_scene`` (grid floor, 3-light setup, axes, iso camera, view-preset
 keys), ``_combined_bounds`` (bounds union), and ``_add_visibility_checkboxes``
-(per-part hide/show column). GTK-free.
+(per-part hide/show column). GUI-toolkit-free.
 """
 import numpy as np
 import pyvista as pv

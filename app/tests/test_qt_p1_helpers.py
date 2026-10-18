@@ -1,6 +1,6 @@
 """Qt6-Migration T1 — the toolkit-free GUI helpers in ``gui/``.
 
-These were lifted out of the GTK widgets (ModelBuilder, file_choosers,
+These were lifted out of the former GTK widgets (ModelBuilder, file_choosers,
 mesh_settings) so the Qt GUI inherits the same answers. The expected values pin
 the GTK behavior as it stood before the move.
 """
@@ -14,7 +14,7 @@ import pytest
 
 from gui.file_formats import (
     ALL_SUPPORTED, EXPORT_FILTERS, MESH_FILTERS, OPEN_FILTERS,
-    all_patterns, ensure_extension, swap_extension,
+    all_patterns, ensure_extension,
 )
 from gui.params import convert_value, type_name
 from gui.refinements import (
@@ -128,18 +128,6 @@ def test_display_names_end_with_their_patterns(entry):
 ])
 def test_ensure_extension(filters, name, idx, expected):
     assert ensure_extension(filters, name, idx) == expected
-
-
-@pytest.mark.parametrize("name, entry, expected", [
-    ("m.msh", MESH_FILTERS[1], "m.json"),
-    ("a.b.msh", MESH_FILTERS[2], "a.b.json"),
-    ("m.json", EXPORT_FILTERS[0], "m.step"),
-    ("noext", MESH_FILTERS[1], "noext"),
-    (".msh", MESH_FILTERS[1], ".msh"),
-    ("", MESH_FILTERS[1], ""),
-])
-def test_swap_extension(name, entry, expected):
-    assert swap_extension(name, entry) == expected
 
 
 # ---- gui.refinements ---------------------------------------------------------

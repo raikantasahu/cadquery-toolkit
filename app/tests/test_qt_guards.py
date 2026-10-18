@@ -5,6 +5,7 @@
   ``main()`` can show the Missing Dependencies dialog (T1.3).
 - Toolkit boundary (R11): only ``app_qt.py`` and ``gui/`` import a Qt binding;
   the core, viewer, mesher, CLIs, … stay toolkit-free.
+- No tracked file imports ``gi`` (GTK is gone, R10).
 - The Linux-only ``DISPLAY`` default (moved from app_gtk).
 
 Each probe runs in a fresh interpreter so the import hooks can't leak.
@@ -120,6 +121,13 @@ def _imported_roots(path):
 def _may_import_qt(rel):
     parts = rel.parts
     return rel.as_posix() == "app_qt.py" or parts[0] in ("gui", "tests")
+
+
+def test_no_file_imports_gtk():
+    offenders = [path.relative_to(APP_DIR).as_posix()
+                 for path in _tracked_py_files()
+                 if "gi" in set(_imported_roots(path))]
+    assert offenders == [], "gi (GTK) imported by:\n" + "\n".join(offenders)
 
 
 def test_only_the_gui_layer_imports_qt():

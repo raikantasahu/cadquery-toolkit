@@ -99,7 +99,7 @@ def test_unknown_edge_pid_misses():
 # ── P2 viewer data — edge_lines_polydata (the pickable line geometry) ───────
 
 def test_edge_lines_polydata_maps_cells_to_pids():
-    """The GTK-free builder the edge picker renders: one polyline cell per edge,
+    """The toolkit-free builder the edge picker renders: one polyline cell per edge,
     cell_data['edge_index'] -> edge_pids gives the picked E#, and each cell's
     points reconstruct that edge's polyline."""
     _label, pd = create_polydatas_per_part(_box_md(), with_face_index=True)[0]

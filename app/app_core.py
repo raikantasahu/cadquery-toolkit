@@ -1,8 +1,8 @@
-"""app_core - GTK-free application controller (Architecture-Review T2.1).
+"""app_core - GUI-toolkit-free application controller (Architecture-Review T2.1).
 
-Holds the domain logic the GUI window (`cad_app`) and the CLIs share: build/
+Holds the domain logic the GUI window (`gui.main_window`) and the CLIs share: build/
 convert a model, resolve picked entities to geometric anchors, mesh, and save/
-export. No `gi`/Gtk import — so it is unit-testable headlessly and reusable by
+export. No GUI toolkit import — so it is unit-testable headlessly and reusable by
 `app_cli`. UI concerns (dialogs, picking interaction, status text) stay in the
 wrappers; the core **raises** typed errors and the wrappers present them.
 

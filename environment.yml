@@ -1,9 +1,8 @@
-# Conda environment for the app (core, CLIs, tests) on Linux and Windows.
+# Conda environment for the app (core, GUI, CLIs, tests) on Linux and Windows.
 #   conda env create -f environment.yml
 #   conda run -n cadquery python app/app_cli.py --help
 #   conda run -n cadquery python app/app_qt.py     # GUI (Qt 6, from FreeCAD's PySide6)
-# Pins match the env the suite was last verified in. Linux GTK GUI add-on:
-#   conda install -n cadquery -c conda-forge gtk3 pygobject
+# Pins match the env the suite was last verified in.
 # FESolver (~/projects/FESolver) shares this env; scipy and pyvistaqt are its
 # deps (pyvistaqt runs its Qt viewer on the PySide6 FreeCAD brings). Install it
 # after creating the env, with --no-deps so pip adds no second Qt:

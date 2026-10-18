@@ -1,8 +1,8 @@
-"""STEP-Import-GUI P1 — the data path behind the GTK chooser.
+"""STEP-Import-GUI P1 — the data path behind the GUI file chooser.
 
 Reading an external STEP and feeding it to AppCore must work exactly like a
 built model: convert (param-less), pick by F#/V#, mesh, save with owners. This
-is the whole feature minus the file chooser (GTK, manual-smoke only).
+is the whole feature minus the file chooser (covered by the Qt GUI tests).
 """
 import json
 import os

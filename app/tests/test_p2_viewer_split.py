@@ -2,7 +2,7 @@
 
 Covers Test.md **T1** (Part-vs-Assembly gating) and the **sub-grid-union half of
 T2** (the per-part split reconstitutes the whole grid). The helpers under test
-(`mesh_parts`) are GTK-free and plotter-free, so this runs headlessly. The
+(`mesh_parts`) are GUI-toolkit-free and plotter-free, so this runs headlessly. The
 interactive checkbox/hide-show behaviour (R2/R6/R8/R9) is the manual GUI check.
 """
 import numpy as np

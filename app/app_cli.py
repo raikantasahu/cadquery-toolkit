@@ -1,7 +1,7 @@
 """app_cli - headless CLI for the registry-model path (Core-UI-Separation P2).
 
 Builds a model from the parts/assemblies registry, meshes it, and saves —
-a thin wrapper over the GTK-free AppCore (the same core the GUI uses). For
+a thin wrapper over the toolkit-free AppCore (the same core the GUI uses). For
 external STEP input use `mesh_step_model.py` instead; this is the
 build-from-registry counterpart.
 

@@ -1,9 +1,9 @@
-"""CADModelData -> tessellated geometry and selection anchors (GTK-free).
+"""CADModelData -> tessellated geometry and selection anchors (GUI-toolkit-free).
 
 Builds pyvista PolyData per part from a CADModelData envelope and resolves a
 picked F#/V# PID to a geometric anchor for the geometric resolver. Depends on
-numpy + pyvista only (no gi/Gtk, no rendering), so it is usable headlessly by
-the mesher core, the CLIs, and the tests as well as by the GTK viewer.
+numpy + pyvista only (no GUI toolkit, no rendering), so it is usable headlessly
+by the mesher core, the CLIs, and the tests as well as by the viewer.
 
 Deliberately NOT re-exported from model/__init__.py, so ``from model import
 CADModelData`` stays free of pyvista/vtk (a layering-guard test enforces this).
@@ -433,7 +433,7 @@ def edge_lines_polydata(edge_points, edge_offsets, edge_pids) -> pv.PolyData:
     One VTK polyline cell per edge, tagged with ``cell_data["edge_index"]`` (the
     edge ordinal, parallel to the face picker's ``face_index``) and
     ``field_data["edge_pids"]``, so a picked cell maps back to its ``E#``:
-    ``edge_pids[cell_data["edge_index"][picked_cell]]``. GTK-free so the viewer's
+    ``edge_pids[cell_data["edge_index"][picked_cell]]``. Toolkit-free so the viewer's
     edge picker and the headless tests build it the same way.
     """
     pts = np.asarray(edge_points, dtype=np.float64).reshape(-1, 3)

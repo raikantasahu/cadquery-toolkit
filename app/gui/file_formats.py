@@ -41,18 +41,6 @@ def default_extension(entry):
     return entry[1][0].lstrip("*")
 
 
-def swap_extension(name, entry):
-    """Return ``name`` with its extension replaced by ``entry``'s default one.
-
-    Used when the user switches filter in a save dialog. A name with no stem
-    before its last dot (empty, or no dot at all) is returned unchanged.
-    """
-    stem, _, _ = (name or "").rpartition(".")
-    if not stem:
-        return name
-    return stem + default_extension(entry)
-
-
 def ensure_extension(filters, filename, selected_idx):
     """Append a default extension if the filename lacks a recognised one.
 

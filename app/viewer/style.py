@@ -1,7 +1,7 @@
 """Display constants for the CAD viewers (colors + scene background).
 
 A leaf module imported by the picking/scene/viewer layers, so keeping the
-constants here avoids an import cycle. GTK-free.
+constants here avoids an import cycle. GUI-toolkit-free.
 """
 import os
 

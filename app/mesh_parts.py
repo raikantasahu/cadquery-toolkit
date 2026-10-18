@@ -1,6 +1,6 @@
 """mesh_parts - split a part-tagged volumetric mesh grid into per-part pieces.
 
-GTK-free and gmsh-free (numpy only), so the viewer's Part-vs-Assembly gating and
+GUI-toolkit-free and gmsh-free (numpy only), so the viewer's Part-vs-Assembly gating and
 the split it drives are unit-testable headlessly and the display code in
 ``viewer/model_viewer.py`` stays a thin consumer (separate-core-from-UI).
 

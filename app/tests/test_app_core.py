@@ -1,4 +1,4 @@
-"""AppCore — GTK-free controller (Core-UI-Separation Phase 1).
+"""AppCore — GUI-toolkit-free controller (Core-UI-Separation Phase 1).
 
 Exercises the headless core the GUI/CLI will share: model build/convert, anchor
 resolution, owner wiring through to a saved mesh, and model export.

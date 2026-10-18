@@ -26,9 +26,10 @@ two sides interoperate.
   recovered from the STEP product structure.
 - **Identity-based deduplication.** A shape used multiple times in an assembly
   produces a single PART entry referenced by multiple `Component`s.
-- **GTK GUI and four CLIs**, all sharing the same converter / exporter / mesher /
-  viewer pipeline. The GUI has Parts and Assemblies tabs and face picking in the
-  viewer for tagging mesh entity owners.
+- **Qt 6 GUI and four CLIs**, all sharing the same converter / exporter / mesher /
+  viewer pipeline, on Linux and Windows. The GUI has Parts, Assemblies and
+  Imported STEP tabs and face/edge/vertex picking in the viewer for tagging mesh
+  entity owners.
 - **Volumetric meshing** via Gmsh — tet/hex elements (`tet4`/`tet10`/`hex8`/
   `hex20`/`hex27`), optional curvature-driven refinement via `relativeSagTolerance`
   (max sag/radius on curved faces), and export to the `MeshData` wire format
@@ -52,20 +53,14 @@ This project depends on a stack that is easiest to install via conda:
 - [`pyvista`](https://github.com/pyvista/pyvista) for the 3D viewer
 - [`gmsh`](https://gmsh.info) for volumetric meshing
 - `PyYAML` for YAML assembly specs
-- GTK 3 + PyGObject for the GUI (Linux only)
+- Qt 6 via PySide6 for the GUI (FreeCAD brings it)
 
-Everything except the GUI lives in one conda environment, pinned in
+Everything, GUI included, lives in one conda environment, pinned in
 [`environment.yml`](environment.yml). Create it from the repo root (Linux and
 Windows):
 
 ```bash
 conda env create -f environment.yml
-```
-
-For the GTK GUI on Linux, add:
-
-```bash
-conda install -n cadquery -c conda-forge gtk3 pygobject
 ```
 
 FESolver (`~/projects/FESolver`) shares this environment (its `scipy` and `pyvistaqt`
@@ -81,23 +76,23 @@ All scripts in this repo run in that environment — either activate it
 
 ### Windows 11
 
-The core, the CLIs, and the test suite run on Windows; the GTK GUI is Linux-only
-for now.
+The GUI, the CLIs, and the test suite all run on Windows.
 
 1. Install [Miniforge](https://conda-forge.org/download/) ("Just Me").
 2. In a Miniforge Prompt, from the repo root:
    `conda env create -f environment.yml`
-3. Run the CLIs from `app\`, either in a Miniforge Prompt after
+3. Run the GUI or the CLIs from `app\`, either in a Miniforge Prompt after
    `conda activate cadquery`, or from any shell (cmd, PowerShell, Git Bash)
    with `conda run`:
 
    ```bat
+   conda run -n cadquery python app_qt.py
    conda run -n cadquery python app_cli.py box --kind part -o box.json
    conda run -n cadquery python mesh_step_model.py input.step mesh_config.yaml
    ```
 
-4. Tests: `conda run -n cadquery python -m pytest` in `app\`. The GTK tests
-   report as skipped ("GTK GUI is Linux-only").
+4. Tests: `conda run -n cadquery python -m pytest` in `app\`. The GUI tests run
+   without a display (Qt's offscreen platform).
 
 Files written by the app are UTF-8 with LF line endings on every platform, so
 outputs are byte-identical to Linux.
@@ -110,10 +105,10 @@ All commands are run from `app/`:
 cd app
 ```
 
-### Build a part interactively (GUI, Linux)
+### Build a part interactively (GUI)
 
 ```bash
-python app_gtk.py
+python app_qt.py
 ```
 
 Pick a model from the dropdown (e.g. `box`, `hex_bolt`, `bracket`, or
@@ -262,8 +257,8 @@ in the same viewer; statistics are available from **Mesh → Show Stats**.
 
 ```
 app/
-  app_gtk.py                # GTK GUI entry point (Linux)
-  app_core.py               # GTK-free application core shared by GUI + CLIs
+  app_qt.py                 # Qt 6 GUI entry point (Linux + Windows)
+  app_core.py               # GUI-toolkit-free core shared by GUI + CLIs
   app_cli.py                # CLI: registry model → mesh (+ owners, refinement)
   build_assembly.py         # CLI: YAML assembly → STEP / CADModelData
   step_to_cadmodeldata.py   # CLI: STEP file → CADModelData JSON
@@ -294,8 +289,8 @@ app/
     gmsh_mesher.py          #   mesh generation + curvature refinement
     meshdata_reader.py      #   MeshData JSON/XML → PyVista
     export/                 #   MeshData collection + XML/JSON exporters
-  widgets/                  # GTK widgets (model builder, etc.)
-  dialogs/                  # GTK file/settings dialogs
+  gui/                      # Qt GUI: main window, model-source tabs, dialogs,
+                            #   plus toolkit-free form/file-type/settings helpers
 ```
 
 ## CADModelData JSON format
