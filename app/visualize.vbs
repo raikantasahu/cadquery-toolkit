@@ -1,14 +1,20 @@
 ' Windows launcher without a console window: double-click to open
 ' the 3D viewer (visualize.py), or drop a file on it to open that file.
 ' Runs visualize.bat hidden (same conda lookup and env), logging its output to
-' %TEMP%\visualize.log, and shows that log if it exits with an error. Use
+' its own %TEMP%\visualize-*.log, so several viewers can run at once. Deletes
+' that log on success and shows it if the launch exits with an error. Use
 ' visualize.bat from cmd to see the output live.
 Option Explicit
 Dim shell, fso, here, logPath, cmd, arg, rc, log, text
 Set shell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 here = fso.GetParentFolderName(WScript.ScriptFullName)
-logPath = shell.ExpandEnvironmentStrings("%TEMP%") & "\visualize.log"
+' One log per launch: a shared log stays locked while a viewer runs, and a
+' second launch would fail on that lock with code 1.
+Do
+    logPath = shell.ExpandEnvironmentStrings("%TEMP%") & "\visualize-" & _
+              fso.GetBaseName(fso.GetTempName()) & ".log"
+Loop While fso.FileExists(logPath)
 
 cmd = """" & here & "\visualize.bat"""
 For Each arg In WScript.Arguments
@@ -28,4 +34,6 @@ If rc <> 0 Then
     If Len(text) > 3000 Then text = "..." & Right(text, 3000)
     MsgBox "visualize exited with code " & rc & "." & vbCrLf & "Log: " & logPath & _
            vbCrLf & vbCrLf & text, vbCritical, "visualize"
+ElseIf fso.FileExists(logPath) Then
+    fso.DeleteFile logPath
 End If

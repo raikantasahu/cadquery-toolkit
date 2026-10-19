@@ -63,17 +63,6 @@ Windows):
 conda env create -f environment.yml
 ```
 
-FESolver (`~/projects/FESolver`) shares this environment (its `scipy` and `pyvistaqt`
-are in `environment.yml`). Install it with `--no-deps`, so pip adds no second
-copy of Qt next to the PySide6 that FreeCAD brings:
-
-```bash
-conda run -n cadquery python -m pip install --no-deps -e ~/projects/FESolver
-```
-
-All scripts in this repo run in that environment — either activate it
-(`conda activate cadquery`) or prefix commands with `conda run -n cadquery`.
-
 ### Windows 11
 
 The GUI, the CLIs, and the test suite all run on Windows.
@@ -91,7 +80,23 @@ The GUI, the CLIs, and the test suite all run on Windows.
    conda run -n cadquery python mesh_step_model.py input.step mesh_config.yaml
    ```
 
-4. Tests: `conda run -n cadquery python -m pytest` in `app\`. The GUI tests run
+4. Or start the GUI and the viewer with the launchers in `app\`. They find
+   conda themselves (`CONDA_EXE`, else the usual Miniforge / Miniconda /
+   Anaconda install locations), so conda need not be on `PATH`:
+
+   | Launcher | Use |
+   |---|---|
+   | `app_qt.vbs` | Double-click to open the GUI with no console window. |
+   | `app_qt.bat` | Run from cmd (or double-click) to open the GUI with its output in a console. On failure, the console stays open. |
+   | `visualize.vbs` | Double-click for a file picker, or drop a file on it, to open the viewer with no console window. |
+   | `visualize.bat` | Run from cmd, e.g. `visualize.bat model.json`, or double-click it or drop a file on it, with the output in a console. On failure, the console stays open. |
+
+   Each `.vbs` launch writes its output to its own log in `%TEMP%`
+   (`app_qt-*.log` or `visualize-*.log`), so several GUIs or viewers can run
+   at once. The launcher deletes the log when the app exits without an error.
+   On an error, it keeps the log and shows its end in a dialog.
+
+5. Tests: `conda run -n cadquery python -m pytest` in `app\`. The GUI tests run
    without a display (Qt's offscreen platform).
 
 Files written by the app are UTF-8 with LF line endings on every platform, so
@@ -113,8 +118,9 @@ python app_qt.py
 
 On Windows, double-click `app\app_qt.vbs` instead: it runs the GUI in the
 `cadquery` env with no console window and shows the log
-(`%TEMP%\app_qt.log`) if it fails. `app_qt.bat` does the same from cmd, with
-the output in the console.
+(`%TEMP%\app_qt-*.log`, one per launch) if it fails. `app_qt.bat` does the
+same from cmd, with the output in the console. See
+[Windows 11](#windows-11) for all the launchers.
 
 Pick a model from the dropdown (e.g. `box`, `hex_bolt`, `bracket`, or
 `thick_tube` — a hollow tube that can be restricted to an angular sector via

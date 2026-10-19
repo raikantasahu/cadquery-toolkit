@@ -1,14 +1,20 @@
 ' Windows launcher without a console window: double-click to open
 ' the Qt GUI (app_qt.py).
 ' Runs app_qt.bat hidden (same conda lookup and env), logging its output to
-' %TEMP%\app_qt.log, and shows that log if it exits with an error. Use
+' its own %TEMP%\app_qt-*.log, so several GUIs can run at once. Deletes that
+' log on success and shows it if the launch exits with an error. Use
 ' app_qt.bat from cmd to see the output live.
 Option Explicit
 Dim shell, fso, here, logPath, cmd, arg, rc, log, text
 Set shell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 here = fso.GetParentFolderName(WScript.ScriptFullName)
-logPath = shell.ExpandEnvironmentStrings("%TEMP%") & "\app_qt.log"
+' One log per launch: a shared log stays locked while a GUI runs, and a
+' second launch would fail on that lock with code 1.
+Do
+    logPath = shell.ExpandEnvironmentStrings("%TEMP%") & "\app_qt-" & _
+              fso.GetBaseName(fso.GetTempName()) & ".log"
+Loop While fso.FileExists(logPath)
 
 cmd = """" & here & "\app_qt.bat"""
 For Each arg In WScript.Arguments
@@ -28,4 +34,6 @@ If rc <> 0 Then
     If Len(text) > 3000 Then text = "..." & Right(text, 3000)
     MsgBox "app_qt exited with code " & rc & "." & vbCrLf & "Log: " & logPath & _
            vbCrLf & vbCrLf & text, vbCritical, "app_qt"
+ElseIf fso.FileExists(logPath) Then
+    fso.DeleteFile logPath
 End If
