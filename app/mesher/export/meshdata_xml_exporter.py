@@ -37,7 +37,7 @@ def save_as_meshdata_xml(filename: str, mesh_id: int = 1,
     # --- Nodes ---
     nodes_el = SubElement(root, "Nodes", count=str(len(data.nodes)))
     for n in data.nodes:
-        loc = f"{n.x:g} {n.y:g} {n.z:g}"
+        loc = f"{n.x} {n.y} {n.z}"
         SubElement(nodes_el, "N", id=str(n.id), location=loc)
 
     # --- Fragments ---
