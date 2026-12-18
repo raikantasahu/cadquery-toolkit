@@ -656,7 +656,7 @@ class MainWindow(QMainWindow):
 
         # For owner containers the core needs the current model + picked owners;
         # sync them so it can resolve owner selections geometrically.
-        if fmt == "meshdata_json":
+        if fmt in ("meshdata_json", "meshdata_json_composite"):
             if self._current_model_data() is None:
                 return
             self._core.set_face_owners(self._picked_faces)

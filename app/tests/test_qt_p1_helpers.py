@@ -96,7 +96,8 @@ def test_convert_value_errors(text, annotation, message):
 # ---- gui.file_formats --------------------------------------------------------
 
 def test_filter_tables():
-    assert [f[2] for f in MESH_FILTERS] == ["msh", "meshdata_json", "json"]
+    assert [f[2] for f in MESH_FILTERS] == [
+        "msh", "meshdata_json", "json", "meshdata_json_composite"]
     assert [f[2] for f in EXPORT_FILTERS] == ["step", "json"]
     assert [f[0] for f in OPEN_FILTERS] == [
         "JSON files (*.json)", "MeshData XML (*.xml)", "Gmsh mesh (*.msh)",

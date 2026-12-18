@@ -18,7 +18,7 @@ from converter import assembly_to_modeldata, part_to_modeldata
 from exporter import cadmodeldata_exporter, step_exporter
 from mesher import (
     HAS_GMSH, create_mesh, save_mesh_json, save_mesh_meshdata_json,
-    ExtrusionSpec, RefinementSpec,
+    save_mesh_composite_meshdata_json, ExtrusionSpec, RefinementSpec,
 )
 from mesher import save_mesh as _save_mesh_native
 from model.tessellation import (
@@ -259,6 +259,11 @@ class AppCore:
         if fmt == "meshdata_json":
             selections, entity_owners = self.selection_anchors()
             save_mesh_meshdata_json(
+                self._mesh, path, owner=name,
+                entity_owners=entity_owners, selections=selections)
+        elif fmt == "meshdata_json_composite":
+            selections, entity_owners = self.selection_anchors()
+            save_mesh_composite_meshdata_json(
                 self._mesh, path, owner=name,
                 entity_owners=entity_owners, selections=selections)
         elif fmt == "json":

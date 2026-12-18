@@ -7,7 +7,9 @@ Must be called while Gmsh is initialized and a mesh has been generated.
 
 import json
 
-from .meshdata import SCHEMA, VERSION, collect
+from .meshdata import (
+    COMPOSITE_SCHEMA, SCHEMA, VERSION, collect, collect_composite,
+)
 
 
 def save_as_meshdata_json(filename: str, mesh_id: int = 1,
@@ -27,8 +29,37 @@ def save_as_meshdata_json(filename: str, mesh_id: int = 1,
     """
     data = collect(mesh_id=mesh_id, owner=owner, entity_owners=entity_owners,
                    owner_by_tag=owner_by_tag)
+    _write_json(filename, _mesh_to_dict(data))
 
-    mesh = {
+
+def save_as_composite_meshdata_json(filename: str, mesh_id: int = 1,
+                                    owner: str = "model",
+                                    entity_owners: dict = None,
+                                    owner_by_tag: dict = None) -> None:
+    """
+    Write the current Gmsh mesh to a composite MeshData JSON file.
+
+    The root carries ``schema`` (:data:`COMPOSITE_SCHEMA`), ``version``, ``id``,
+    ``owner`` and ``children``: one complete MeshData leaf per part (Gmsh
+    volume). Arguments as :func:`save_as_meshdata_json`. Raises ValueError
+    (before the file is opened) when the mesh cannot be split exactly by part;
+    see :func:`meshdata.split_by_volume`.
+    """
+    tree = collect_composite(mesh_id=mesh_id, owner=owner,
+                             entity_owners=entity_owners,
+                             owner_by_tag=owner_by_tag)
+    _write_json(filename, {
+        "schema": COMPOSITE_SCHEMA,
+        "version": VERSION,
+        "id": tree.mesh_id,
+        "owner": tree.owner,
+        "children": [_mesh_to_dict(child) for child in tree.children],
+    })
+
+
+def _mesh_to_dict(data):
+    """One MeshData as a leaf dict (the single-mesh file layout)."""
+    return {
         "schema": SCHEMA,
         "version": VERSION,
         "id": data.mesh_id,
@@ -61,8 +92,11 @@ def save_as_meshdata_json(filename: str, mesh_id: int = 1,
         ],
     }
 
+
+def _write_json(filename, obj):
+    """Write ``obj`` as UTF-8 JSON with LF line ends and a final newline."""
     with open(filename, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(mesh, f, indent=2)
+        json.dump(obj, f, indent=2)
         f.write("\n")
 
 

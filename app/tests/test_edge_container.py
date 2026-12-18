@@ -148,7 +148,8 @@ def test_foreign_step_edge_owner_exports_container(fixtures, tmp_path):
         "owners": [{"kind": "edge",
                     "samples": [[0.0, 0.0, -_RADIUS], [0.0, 20.0, -_RADIUS]],
                     "owner": "contact-line"}],
-        "output": {"format": "json"},   # mesh_step_model's MeshData JSON key
+        "output": {"format": "json",    # mesh_step_model's MeshData JSON key
+                   "composite": False},
     }
     cfg_path = str(tmp_path / "cfg.yaml")
     yaml.safe_dump(cfg, open(cfg_path, "w", encoding="utf-8"))

@@ -166,7 +166,8 @@ def test_foreign_step_edge_refinement(fixtures, tmp_path):
             mesh["contactRefinement"] = {
                 "samples": [[0.0, 0.0, -_RADIUS], [0.0, 20.0, -_RADIUS]],
                 "fineSize": _FINE, "radius": _RAD}
-        cfg = {"mesh": mesh, "output": {"format": "json"}}
+        cfg = {"mesh": mesh,
+               "output": {"format": "json", "composite": False}}
         cfg_path = str(tmp_path / f"{name}.yaml")
         yaml.safe_dump(cfg, open(cfg_path, "w", encoding="utf-8"))
         out = str(tmp_path / f"{name}.json")

@@ -32,6 +32,11 @@ Example config (mesh_config.yaml):
     output:
       format: xml             # xml, json (MeshData formats), or msh;
                               # an -o extension overrides it
+      composite: true         # optional, xml/json only: true or false
+                              # (default true when the key is absent;
+                              # an empty value is an error). One child
+                              # mesh per Gmsh volume; a model with one
+                              # volume always gives a single mesh
 """
 
 import argparse
@@ -313,6 +318,10 @@ def main():
             f"unknown output format '{output_format}' "
             f"(expected one of: {', '.join(_FORMAT_EXTENSIONS)})"
         )
+    composite = output_cfg.get("composite", True)
+    if not isinstance(composite, bool):
+        parser.error(f"output.composite must be true or false "
+                     f"(got {composite!r})")
 
     # --- Resolve output path ---
     if args.output:
@@ -352,18 +361,24 @@ def main():
     if stats.get("warning"):
         print(f"Warning: {stats['warning']}")
 
-    if output_format == "xml":
-        mesher.save_as_meshdata_xml(
-            str(output_path), owner=owner, entity_owners=entity_owners,
-            selections=owner_selections,
-        )
-    elif output_format == "json":
-        mesher.save_as_meshdata_json(
-            str(output_path), owner=owner, entity_owners=entity_owners,
-            selections=owner_selections,
-        )
+    # MeshData formats: a model with two or more parts is written as a
+    # composite (one child mesh per part) unless output.composite is false.
+    if composite and stats["volume_count"] > 1:
+        save_meshdata = {"xml": mesher.save_as_composite_meshdata_xml,
+                         "json": mesher.save_as_composite_meshdata_json}
     else:
+        save_meshdata = {"xml": mesher.save_as_meshdata_xml,
+                         "json": mesher.save_as_meshdata_json}
+    save = save_meshdata.get(output_format)
+    if save is None:
         mesher.save(str(output_path))
+    else:
+        try:
+            save(str(output_path), owner=owner, entity_owners=entity_owners,
+                 selections=owner_selections)
+        except ValueError as e:
+            mesher.finalize()
+            parser.error(str(e))
 
     print(
         f"Wrote {output_path} "

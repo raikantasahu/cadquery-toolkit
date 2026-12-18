@@ -13,6 +13,7 @@ MESH_FILTERS = [
     ("Gmsh files (*.msh)", ["*.msh"], "msh"),
     ("MeshData JSON (*.json)", ["*.json"], "meshdata_json"),
     ("Simple JSON (*.json)", ["*.json"], "json"),
+    ("MeshData JSON composite (*.json)", ["*.json"], "meshdata_json_composite"),
 ]
 
 EXPORT_FILTERS = [

@@ -377,6 +377,7 @@ def _first_pids(model_data):
 
 @pytest.mark.parametrize("name, fmt", [
     ("box.msh", "msh"), ("box.json", "meshdata_json"), ("box.json", "json"),
+    ("box.json", "meshdata_json_composite"),
 ])
 def test_save_mesh(window, monkeypatch, tmp_path, name, fmt):
     _meshed(window, monkeypatch)
@@ -413,6 +414,23 @@ def test_save_meshdata_carries_the_picked_owners(window, monkeypatch, tmp_path):
     owners = {c["owner"]: c for c in data["meshEntityContainers"]}
     for owner in ("myface", "myvertex", "myedge"):
         assert owner in owners and owners[owner]["nodeIds"], owner
+
+
+def test_save_composite_carries_the_picked_owners(window, monkeypatch,
+                                                  tmp_path):
+    _meshed(window, monkeypatch)
+    pids = _first_pids(window._core.model_data())
+    window._picked_faces = [(pids["face_pids"], "myface")]
+    target = tmp_path / "composite.json"
+    monkeypatch.setattr(main_window, "ask_save_mesh_file",
+                        lambda parent, name, initial_dir=None: (
+                            str(target), "meshdata_json_composite"))
+    window.action_save_mesh.trigger()
+
+    data = json.loads(target.read_text(encoding="utf-8"))
+    (child,) = data["children"]
+    owners = {c["owner"]: c for c in child["meshEntityContainers"]}
+    assert "myface" in owners and owners["myface"]["nodeIds"]
 
 
 def test_save_mesh_cancel(window, monkeypatch):

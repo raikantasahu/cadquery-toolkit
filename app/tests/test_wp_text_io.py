@@ -105,7 +105,7 @@ def test_cli_non_ascii_owner_names(fixtures, tmp_path):
             {"kind": "vertex", "at": [0, 0, -10], "part": 1,
              "owner": vertex_owner},
         ],
-        "output": {"format": "json"},
+        "output": {"format": "json", "composite": False},
     }
     cfg_path = tmp_path / "cfg.yaml"
     cfg_path.write_bytes(

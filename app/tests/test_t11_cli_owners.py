@@ -26,7 +26,7 @@ def test_cli_geometric_owners(fixtures, tmp_path):
             {"kind": "vertex", "at": [0, 0, -10], "part": 1,
              "owner": "contact-block"},
         ],
-        "output": {"format": "json"},
+        "output": {"format": "json", "composite": False},
     }
     cfg_path = str(tmp_path / "cfg.yaml")
     with open(cfg_path, "w", encoding="utf-8") as f:

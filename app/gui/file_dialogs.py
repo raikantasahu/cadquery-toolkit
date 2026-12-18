@@ -101,7 +101,8 @@ def ask_save_mesh_file(parent, default_name, initial_dir=None):
 
     Returns:
         Tuple of (filepath, format) where format is one of "msh",
-        "meshdata_json", or "json", or None if cancelled.
+        "meshdata_json", "json", or "meshdata_json_composite", or None if
+        cancelled.
     """
     return _run_save_dialog(parent, "Save Mesh File", MESH_FILTERS,
                             f"{default_name}.msh", initial_dir)

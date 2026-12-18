@@ -10,8 +10,8 @@ Must be called while Gmsh is initialized and a mesh has been generated.
 
 import logging
 import re
-from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from dataclasses import dataclass, field, replace
+from typing import Dict, List, Optional, Set, Tuple
 
 import gmsh
 
@@ -22,6 +22,11 @@ logger = logging.getLogger(__name__)
 # layout changes in a way readers need to discriminate.
 SCHEMA = "rsa.mesh"
 VERSION = 1
+
+# Root schema of a composite file (a root with one child MeshData per part).
+# Provisional: no reader accepts it yet (see
+# docs/plans/Composite-Mesh-Export/Feature.md).
+COMPOSITE_SCHEMA = "rsa.composite_mesh"
 
 # Gmsh element type codes to MeshData element type names (PascalCase,
 # matching the C# ElementType enum in RSA.Mesh).
@@ -90,6 +95,22 @@ class MeshData:
     containers: List[EntityContainer]
 
 
+@dataclass
+class VolumePart:
+    """One Gmsh volume (part) of the mesh: its tag, owner and node ids."""
+    tag: int
+    owner: str
+    node_ids: Set[int]
+
+
+@dataclass
+class MeshDataTree:
+    """A composite mesh: a root id/owner with one child MeshData per part."""
+    mesh_id: int
+    owner: str
+    children: List[MeshData]
+
+
 def _parse_container_key(owner_str: str) -> int:
     """Extract the trailing integer from an owner string."""
     m = re.search(r"(\d+)$", owner_str)
@@ -154,6 +175,16 @@ def _make_owner_fn(entity_owners, owner_by_tag):
     return _owner
 
 
+def _volume_owner(owner_fn, n, vol_tag):
+    """Owner of the ``n``-th Gmsh volume (0-based ``getEntities(3)`` order).
+
+    A volume without a mapping falls back to ``part_{n+1}``. The fragment
+    collector and the composite split share this rule, so a child's owner equals
+    its fragment owner.
+    """
+    return owner_fn(3, vol_tag, f"part_{n + 1}")
+
+
 def _collect_nodes():
     """All mesh nodes + a ``{tag: (x, y, z)}`` position map."""
     node_tags, coords, _ = gmsh.model.mesh.getNodes()
@@ -178,7 +209,7 @@ def _collect_fragments(owner_fn):
     fragments = []
     global_elem_id = 1
     for n, (_dim, vol_tag) in enumerate(gmsh.model.getEntities(dim=3)):
-        frag_owner = owner_fn(3, vol_tag, f"part_{n + 1}")
+        frag_owner = _volume_owner(owner_fn, n, vol_tag)
         elem_types, _, elem_node_tags = gmsh.model.mesh.getElements(3, vol_tag)
         for etype, enodes in zip(elem_types, elem_node_tags):
             type_name = GMSH_TO_ELEMENT_TYPE.get(int(etype))
@@ -386,7 +417,11 @@ def collect(mesh_id: int = 1, owner: str = "model",
         MeshData with all collected data.
     """
     owner_fn = _make_owner_fn(entity_owners or {}, owner_by_tag or {})
+    return _collect_with(owner_fn, mesh_id, owner)
 
+
+def _collect_with(owner_fn, mesh_id: int, owner: str) -> MeshData:
+    """Body of :func:`collect`, with the owner lookup already built."""
     nodes, pos = _collect_nodes()
     fragments = _collect_fragments(owner_fn)
     boundary_edges, edges_per_curve = _collect_boundary_edges()
@@ -402,4 +437,130 @@ def collect(mesh_id: int = 1, owner: str = "model",
         boundary_edges=boundary_edges,
         boundary_faces=boundary_faces,
         containers=containers,
+    )
+
+
+def _collect_volume_parts(owner_fn) -> List[VolumePart]:
+    """One VolumePart per Gmsh volume, in ``getEntities(dim=3)`` order.
+
+    The owner comes from :func:`_volume_owner`, like the fragment owner. With
+    ``includeBoundary=True`` the node set also holds the nodes on the volume's
+    surfaces, curves and points.
+    """
+    parts = []
+    for n, (_dim, vol_tag) in enumerate(gmsh.model.getEntities(dim=3)):
+        node_tags, _, _ = gmsh.model.mesh.getNodes(
+            3, vol_tag, includeBoundary=True)
+        parts.append(VolumePart(
+            tag=vol_tag,
+            owner=_volume_owner(owner_fn, n, vol_tag),
+            node_ids={int(t) for t in node_tags},
+        ))
+    return parts
+
+
+def split_by_volume(data: MeshData, parts: List[VolumePart]) -> List[MeshData]:
+    """Split one MeshData into one MeshData per part (pure, no Gmsh).
+
+    Each node, fragment, boundary edge, boundary face and container goes to the
+    one part that holds all of its nodes. The order of ``data`` is kept inside
+    each child. Children get ``mesh_id = 0``; the caller assigns mesh ids.
+
+    Raises ValueError, naming the item or the part, when the split cannot be
+    exact: a part with no nodes or no fragments, a node in two parts, an item
+    with nodes in two parts or in no part, an item with no nodes, or two parts
+    with the same owner.
+    """
+    seen: Dict[str, int] = {}
+    for p in parts:
+        other = seen.setdefault(p.owner, p.tag)
+        if other != p.tag:
+            raise ValueError(
+                f"Composite mesh export: volumes {other} and {p.tag} have the "
+                f"same owner {p.owner!r}. Each part must have its own name.")
+    for p in parts:
+        if not p.node_ids:
+            raise ValueError(
+                f"Composite mesh export: volume {p.tag} ({p.owner!r}) has no "
+                f"nodes. Every part must be meshed; save a single mesh instead.")
+
+    part_of: Dict[int, int] = {}
+    for i, p in enumerate(parts):
+        for node_id in p.node_ids:
+            j = part_of.setdefault(node_id, i)
+            if j != i:
+                raise ValueError(
+                    f"Composite mesh export: node {node_id} is in volumes "
+                    f"{parts[j].tag} and {p.tag}. The parts must not share "
+                    f"nodes.")
+
+    def _place(kind, label, node_ids):
+        node_ids = list(node_ids)
+        if not node_ids:
+            raise ValueError(
+                f"Composite mesh export: {kind} {label} has no nodes, so it "
+                f"cannot be placed in a part.")
+        found = set()
+        for node_id in node_ids:
+            i = part_of.get(node_id)
+            if i is None and kind == "node":
+                raise ValueError(
+                    f"Composite mesh export: node {node_id} is in no volume.")
+            if i is None:
+                raise ValueError(
+                    f"Composite mesh export: {kind} {label} has node "
+                    f"{node_id}, which is in no volume.")
+            found.add(i)
+        if len(found) > 1:
+            tags = ", ".join(str(parts[i].tag) for i in sorted(found))
+            raise ValueError(
+                f"Composite mesh export: {kind} {label} has nodes in volumes "
+                f"{tags}. The parts must not share nodes.")
+        return found.pop()
+
+    children = [MeshData(mesh_id=0, owner=p.owner, nodes=[], fragments=[],
+                         boundary_edges=[], boundary_faces=[], containers=[])
+                for p in parts]
+    for node in data.nodes:
+        children[_place("node", node.id, [node.id])].nodes.append(node)
+    for frag in data.fragments:
+        nodes = [n for e in frag.elements for n in e.nodes]
+        children[_place("fragment", repr(frag.owner), nodes)].fragments.append(
+            frag)
+    for edge in data.boundary_edges:
+        children[_place("boundary edge", edge.id, edge.nodes)] \
+            .boundary_edges.append(edge)
+    for face in data.boundary_faces:
+        children[_place("boundary face", face.id, face.nodes)] \
+            .boundary_faces.append(face)
+    for cont in data.containers:
+        children[_place("container", repr(cont.owner), cont.node_ids)] \
+            .containers.append(cont)
+
+    for p, child in zip(parts, children):
+        if not child.fragments:
+            raise ValueError(
+                f"Composite mesh export: volume {p.tag} ({p.owner!r}) has no "
+                f"fragments. Every part must be meshed; save a single mesh "
+                f"instead.")
+    return children
+
+
+def collect_composite(mesh_id: int = 1, owner: str = "model",
+                      entity_owners: Optional[Dict[str, str]] = None,
+                      owner_by_tag: Optional[Dict[Tuple[int, int], str]] = None
+                      ) -> MeshDataTree:
+    """Collect the mesh as a composite: a root with one child per part.
+
+    Collects the single mesh like :func:`collect` (same arguments), then splits
+    it by Gmsh volume with :func:`split_by_volume`. The root gets ``mesh_id``
+    and ``owner``; child ``i`` gets ``mesh_id + 1 + i``.
+    """
+    owner_fn = _make_owner_fn(entity_owners or {}, owner_by_tag or {})
+    data = _collect_with(owner_fn, mesh_id, owner)
+    children = split_by_volume(data, _collect_volume_parts(owner_fn))
+    return MeshDataTree(
+        mesh_id=mesh_id, owner=owner,
+        children=[replace(child, mesh_id=mesh_id + 1 + i)
+                  for i, child in enumerate(children)],
     )

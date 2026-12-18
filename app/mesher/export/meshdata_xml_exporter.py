@@ -7,7 +7,9 @@ Must be called while Gmsh is initialized and a mesh has been generated.
 
 from xml.etree.ElementTree import Element, SubElement, ElementTree, indent
 
-from .meshdata import SCHEMA, VERSION, collect
+from .meshdata import (
+    COMPOSITE_SCHEMA, SCHEMA, VERSION, collect, collect_composite,
+)
 
 
 def save_as_meshdata_xml(filename: str, mesh_id: int = 1,
@@ -27,7 +29,35 @@ def save_as_meshdata_xml(filename: str, mesh_id: int = 1,
     """
     data = collect(mesh_id=mesh_id, owner=owner, entity_owners=entity_owners,
                    owner_by_tag=owner_by_tag)
+    _write_xml(filename, _mesh_element(data))
 
+
+def save_as_composite_meshdata_xml(filename: str, mesh_id: int = 1,
+                                   owner: str = "model",
+                                   entity_owners: dict = None,
+                                   owner_by_tag: dict = None) -> None:
+    """Write the current Gmsh mesh to a composite MeshData XML file.
+
+    The root ``<Mesh schema="rsa.composite_mesh">`` holds one child ``<Mesh>``
+    per part (Gmsh volume); each child is a full MeshData element. Arguments as
+    :func:`save_as_meshdata_xml`. Raises ValueError when the mesh cannot be
+    split exactly by part (see :func:`meshdata.split_by_volume`).
+    """
+    tree = collect_composite(mesh_id=mesh_id, owner=owner,
+                             entity_owners=entity_owners,
+                             owner_by_tag=owner_by_tag)
+    root = Element(
+        "Mesh",
+        schema=COMPOSITE_SCHEMA, version=str(VERSION),
+        id=str(tree.mesh_id), owner=tree.owner,
+    )
+    for child in tree.children:
+        root.append(_mesh_element(child))
+    _write_xml(filename, root)
+
+
+def _mesh_element(data) -> Element:
+    """One MeshData as a ``<Mesh>`` element."""
     root = Element(
         "Mesh",
         schema=SCHEMA, version=str(VERSION),
@@ -84,7 +114,10 @@ def save_as_meshdata_xml(filename: str, mesh_id: int = 1,
         if c.face_ids:
             attrs["faceIds"] = " ".join(str(f) for f in c.face_ids)
         SubElement(root, "MeshEntityContainer", **attrs)
+    return root
 
+
+def _write_xml(filename: str, root: Element) -> None:
     indent(root, space="  ")
     tree = ElementTree(root)
     with open(filename, "w", encoding="utf-8", newline="\n") as f:

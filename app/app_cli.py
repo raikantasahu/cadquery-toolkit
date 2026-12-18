@@ -24,7 +24,7 @@ CADModelData PID (F#/V#, deterministic for a registry model — use
       - {kind: face, pid: F8, label: fixed-bottom}
       - {kind: vertex, pid: V0, label: contact}
       - {kind: edge, pid: E5, label: contact-line}
-    output: {format: meshdata_json}                      # json | meshdata_json | msh
+    output: {format: meshdata_json}    # json | meshdata_json | meshdata_json_composite | msh
 """
 import argparse
 import logging
@@ -36,7 +36,8 @@ from app_core import AppCore, AppError
 from meshconfig import parse_mesh_basics
 from model.tessellation import anchor_for_pick, create_polydatas_per_part
 
-_EXT = {"meshdata_json": ".json", "json": ".json", "msh": ".msh"}
+_EXT = {"meshdata_json": ".json", "meshdata_json_composite": ".json",
+        "json": ".json", "msh": ".msh"}
 
 
 def _coerce(value: str):

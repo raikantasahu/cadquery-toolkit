@@ -22,6 +22,11 @@ def make(qtbot, tmp_path):
     return _make
 
 
+def _qt_path(path):
+    """``path`` as Qt reports it: always with "/" separators, on every OS."""
+    return path.as_posix()
+
+
 def _choose(dialog, name):
     """Pick a file type as the user would (Qt emits filterSelected then)."""
     dialog.selectNameFilter(name)
@@ -32,10 +37,10 @@ def test_filters_and_defaults(make, tmp_path):
     dialog = make(MESH_FILTERS, "box.msh")
     assert dialog.nameFilters() == [
         "Gmsh files (*.msh)", "MeshData JSON (*.json)", "Simple JSON (*.json)",
-        f"{ALL_SUPPORTED} (*.msh *.json)"]
+        "MeshData JSON composite (*.json)", f"{ALL_SUPPORTED} (*.msh *.json)"]
     assert dialog.selectedNameFilter() == "Gmsh files (*.msh)"
     assert dialog.acceptMode() == QFileDialog.AcceptMode.AcceptSave
-    assert dialog.selectedFiles() == [str(tmp_path / "box.msh")]
+    assert dialog.selectedFiles() == [_qt_path(tmp_path / "box.msh")]
     assert dialog.defaultSuffix() == "msh"
     assert not dialog.testOption(QFileDialog.Option.DontConfirmOverwrite)
 
@@ -43,6 +48,7 @@ def test_filters_and_defaults(make, tmp_path):
 @pytest.mark.parametrize("choice, expected_name, fmt, suffix", [
     (1, "box.json", "meshdata_json", "json"),
     (2, "box.json", "json", "json"),
+    (3, "box.json", "meshdata_json_composite", "json"),
     (0, "box.msh", "msh", "msh"),
 ])
 def test_file_type_decides_extension_and_format(make, tmp_path, choice,
@@ -51,7 +57,7 @@ def test_file_type_decides_extension_and_format(make, tmp_path, choice,
     _choose(dialog, dialog.nameFilters()[choice])
     assert dialog.defaultSuffix() == suffix
     assert save_dialog_result(dialog, MESH_FILTERS) == (
-        str(tmp_path / expected_name), fmt)
+        _qt_path(tmp_path / expected_name), fmt)
 
 
 def test_all_supported_routes_on_the_typed_extension(make, tmp_path):
@@ -60,7 +66,7 @@ def test_all_supported_routes_on_the_typed_extension(make, tmp_path):
     assert dialog.defaultSuffix() == ""
     dialog.selectFile("part.json")
     assert save_dialog_result(dialog, EXPORT_FILTERS) == (
-        str(tmp_path / "part.json"), "json")
+        _qt_path(tmp_path / "part.json"), "json")
 
 
 def test_name_without_extension_gets_the_chosen_one(make, tmp_path):
@@ -68,7 +74,7 @@ def test_name_without_extension_gets_the_chosen_one(make, tmp_path):
     _choose(dialog, dialog.nameFilters()[1])
     dialog.selectFile("part")
     assert save_dialog_result(dialog, EXPORT_FILTERS) == (
-        str(tmp_path / "part.json"), "json")
+        _qt_path(tmp_path / "part.json"), "json")
 
 
 def test_step_type_gives_a_clean_step_extension(make, tmp_path):
@@ -77,4 +83,4 @@ def test_step_type_gives_a_clean_step_extension(make, tmp_path):
     _choose(dialog, dialog.nameFilters()[1])
     _choose(dialog, dialog.nameFilters()[0])
     assert save_dialog_result(dialog, EXPORT_FILTERS) == (
-        str(tmp_path / "part.step"), "step")
+        _qt_path(tmp_path / "part.step"), "step")

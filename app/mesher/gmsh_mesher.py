@@ -331,6 +331,20 @@ def save_mesh_meshdata_json(mesher, filename, owner=None,
     )
 
 
+def save_mesh_composite_meshdata_json(mesher, filename, owner=None,
+                                      entity_owners=None, selections=None):
+    """Save a generated mesh to a composite MeshData JSON file.
+
+    One file with a root and one child MeshData per part (Gmsh volume).
+    Arguments as :func:`save_mesh_meshdata_json`. Raises ValueError when the
+    mesh cannot be split exactly by part.
+    """
+    mesher.save_as_composite_meshdata_json(
+        filename, owner=owner, entity_owners=entity_owners,
+        selections=selections,
+    )
+
+
 def save_mesh_meshdata_xml(mesher, filename, owner=None, entity_owners=None):
     """Save a generated mesh to a MeshData XML file.
 
@@ -641,6 +655,29 @@ class GmshMesher:
             owner_by_tag=owner_by_tag,
         )
 
+    def save_as_composite_meshdata_xml(self, filename: str, mesh_id: int = 1,
+                                       owner: str = None,
+                                       entity_owners: dict = None,
+                                       selections: list = None) -> None:
+        """Write the generated mesh to a composite MeshData XML file.
+
+        A root with one child MeshData per part (Gmsh volume). Arguments as
+        :meth:`save_as_meshdata_xml`. Delegates to the XML exporter; does NOT
+        finalize Gmsh.
+        """
+        if not self._initialized:
+            raise RuntimeError("No mesh generated yet. Call generate() first.")
+        owner_by_tag = (self._resolver.build_owner_map(selections)
+                        if selections else None)
+        from .export.meshdata_xml_exporter import (
+            save_as_composite_meshdata_xml)
+        save_as_composite_meshdata_xml(
+            filename, mesh_id=mesh_id,
+            owner=owner or self.model_name,
+            entity_owners=entity_owners,
+            owner_by_tag=owner_by_tag,
+        )
+
     def save_as_meshdata_json(self, filename: str, mesh_id: int = 1,
                               owner: str = None,
                               entity_owners: dict = None,
@@ -658,6 +695,29 @@ class GmshMesher:
                         if selections else None)
         from .export.meshdata_json_exporter import save_as_meshdata_json
         save_as_meshdata_json(
+            filename, mesh_id=mesh_id,
+            owner=owner or self.model_name,
+            entity_owners=entity_owners,
+            owner_by_tag=owner_by_tag,
+        )
+
+    def save_as_composite_meshdata_json(self, filename: str, mesh_id: int = 1,
+                                        owner: str = None,
+                                        entity_owners: dict = None,
+                                        selections: list = None) -> None:
+        """Write the generated mesh to a composite MeshData JSON file.
+
+        A root with one child MeshData per part (Gmsh volume). Arguments as
+        :meth:`save_as_meshdata_json`. Delegates to the JSON exporter; does
+        NOT finalize Gmsh.
+        """
+        if not self._initialized:
+            raise RuntimeError("No mesh generated yet. Call generate() first.")
+        owner_by_tag = (self._resolver.build_owner_map(selections)
+                        if selections else None)
+        from .export.meshdata_json_exporter import (
+            save_as_composite_meshdata_json)
+        save_as_composite_meshdata_json(
             filename, mesh_id=mesh_id,
             owner=owner or self.model_name,
             entity_owners=entity_owners,
@@ -978,6 +1038,7 @@ class GmshMesher:
             "node_count": len(node_tags),
             "element_count": total_elements,
             "element_types": ", ".join(type_names) if type_names else "None",
+            "volume_count": len(gmsh.model.getEntities(3)),
         }
 
         if mesh_type and expected and not found_expected and total_elements > 0:
