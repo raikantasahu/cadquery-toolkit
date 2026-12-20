@@ -8,7 +8,8 @@ Must be called while Gmsh is initialized and a mesh has been generated.
 import json
 
 from .meshdata import (
-    COMPOSITE_SCHEMA, SCHEMA, VERSION, collect, collect_composite,
+    COMPOSITE_SCHEMA, SCHEMA, VERSION, MeshDataTree, collect,
+    collect_composite,
 )
 
 
@@ -35,26 +36,37 @@ def save_as_meshdata_json(filename: str, mesh_id: int = 1,
 def save_as_composite_meshdata_json(filename: str, mesh_id: int = 1,
                                     owner: str = "model",
                                     entity_owners: dict = None,
-                                    owner_by_tag: dict = None) -> None:
+                                    owner_by_tag: dict = None,
+                                    tree=None) -> None:
     """
     Write the current Gmsh mesh to a composite MeshData JSON file.
 
     The root carries ``schema`` (:data:`COMPOSITE_SCHEMA`), ``version``, ``id``,
-    ``owner`` and ``children``: one complete MeshData leaf per part (Gmsh
-    volume). Arguments as :func:`save_as_meshdata_json`. Raises ValueError
-    (before the file is opened) when the mesh cannot be split exactly by part;
-    see :func:`meshdata.split_by_volume`.
+    ``owner`` and ``children``. A child is a complete MeshData leaf for a part,
+    or a nested composite for a sub-assembly. ``tree`` is the matched instance
+    tree (see :func:`meshdata.collect_composite`); without it, the root has one
+    part per Gmsh volume. Other arguments as :func:`save_as_meshdata_json`.
+    Raises ValueError (before the file is opened) when the mesh cannot be split
+    exactly by part; see :func:`meshdata.split_by_volume`.
     """
-    tree = collect_composite(mesh_id=mesh_id, owner=owner,
+    data = collect_composite(mesh_id=mesh_id, owner=owner,
                              entity_owners=entity_owners,
-                             owner_by_tag=owner_by_tag)
-    _write_json(filename, {
+                             owner_by_tag=owner_by_tag, tree=tree)
+    _write_json(filename, _composite_to_dict(data))
+
+
+def _composite_to_dict(tree: MeshDataTree):
+    """One composite as a dict with nested ``children``."""
+    return {
         "schema": COMPOSITE_SCHEMA,
         "version": VERSION,
         "id": tree.mesh_id,
         "owner": tree.owner,
-        "children": [_mesh_to_dict(child) for child in tree.children],
-    })
+        "children": [_composite_to_dict(child)
+                     if isinstance(child, MeshDataTree)
+                     else _mesh_to_dict(child)
+                     for child in tree.children],
+    }
 
 
 def _mesh_to_dict(data):

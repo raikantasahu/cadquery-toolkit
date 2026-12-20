@@ -11,7 +11,7 @@ Must be called while Gmsh is initialized and a mesh has been generated.
 import logging
 import re
 from dataclasses import dataclass, field, replace
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple, Union
 
 import gmsh
 
@@ -105,10 +105,14 @@ class VolumePart:
 
 @dataclass
 class MeshDataTree:
-    """A composite mesh: a root id/owner with one child MeshData per part."""
+    """A composite mesh: an id, an owner and children.
+
+    A child is a leaf (``MeshData``, one part) or a composite (``MeshDataTree``,
+    a sub-assembly). A composite has no nodes or elements of its own.
+    """
     mesh_id: int
     owner: str
-    children: List[MeshData]
+    children: List[Union[MeshData, "MeshDataTree"]]
 
 
 def _parse_container_key(owner_str: str) -> int:
@@ -546,21 +550,120 @@ def split_by_volume(data: MeshData, parts: List[VolumePart]) -> List[MeshData]:
     return children
 
 
+def localize_ids(child: MeshData) -> MeshData:
+    """Renumber one leaf with local ids (pure, no Gmsh).
+
+    Nodes, elements, boundary edges and boundary faces get the ids 1..n in
+    their list order. Every reference (element nodes, boundary item nodes,
+    container node/edge/face ids) gets the new id. Container node ids are
+    sorted again. Raises ValueError when a reference is not in the leaf.
+    """
+    def _id_map(items):
+        return {item.id: i for i, item in enumerate(items, start=1)}
+
+    def _remap(ids, id_map, kind, where):
+        try:
+            return [id_map[i] for i in ids]
+        except KeyError as e:
+            raise ValueError(
+                f"Composite mesh export: {where} in part {child.owner!r} "
+                f"refers to {kind} {e.args[0]}, which is not in the part."
+            ) from None
+
+    node_map = _id_map(child.nodes)
+    edge_map = _id_map(child.boundary_edges)
+    face_map = _id_map(child.boundary_faces)
+
+    elem_id = 0
+    fragments = []
+    for frag in child.fragments:
+        elements = []
+        for elem in frag.elements:
+            elem_id += 1
+            elements.append(MeshElement(
+                id=elem_id,
+                nodes=_remap(elem.nodes, node_map, "node",
+                             f"element {elem.id}")))
+        fragments.append(replace(frag, elements=elements))
+
+    return replace(
+        child,
+        nodes=[replace(n, id=node_map[n.id]) for n in child.nodes],
+        fragments=fragments,
+        boundary_edges=[
+            BoundaryEdge(id=edge_map[e.id], nodes=_remap(
+                e.nodes, node_map, "node", f"boundary edge {e.id}"))
+            for e in child.boundary_edges],
+        boundary_faces=[
+            BoundaryFace(id=face_map[f.id], nodes=_remap(
+                f.nodes, node_map, "node", f"boundary face {f.id}"))
+            for f in child.boundary_faces],
+        containers=[
+            replace(c,
+                    node_ids=sorted(_remap(c.node_ids, node_map, "node",
+                                           f"container {c.owner!r}")),
+                    edge_ids=_remap(c.edge_ids, edge_map, "boundary edge",
+                                    f"container {c.owner!r}"),
+                    face_ids=_remap(c.face_ids, face_map, "boundary face",
+                                    f"container {c.owner!r}"))
+            for c in child.containers],
+    )
+
+
 def collect_composite(mesh_id: int = 1, owner: str = "model",
                       entity_owners: Optional[Dict[str, str]] = None,
-                      owner_by_tag: Optional[Dict[Tuple[int, int], str]] = None
-                      ) -> MeshDataTree:
-    """Collect the mesh as a composite: a root with one child per part.
+                      owner_by_tag: Optional[Dict[Tuple[int, int], str]] = None,
+                      tree=None) -> MeshDataTree:
+    """Collect the mesh as a composite.
 
-    Collects the single mesh like :func:`collect` (same arguments), then splits
-    it by Gmsh volume with :func:`split_by_volume`. The root gets ``mesh_id``
-    and ``owner``; child ``i`` gets ``mesh_id + 1 + i``.
+    Collects the single mesh like :func:`collect` (same arguments), splits it
+    by Gmsh volume with :func:`split_by_volume`, and gives each leaf local ids
+    (:func:`localize_ids`).
+
+    ``tree`` is the instance tree of an assembly
+    (:func:`mesher.instance_tree.build_instance_tree`, matched by
+    ``match_volumes``): any object with ``children``, whose leaves have
+    ``volume_index`` and whose inner nodes have ``name``. With a tree, the
+    composite has the shape of the tree, and an inner node gives a composite
+    child owned by its name. Without a tree, the root has one leaf per volume.
+
+    The root gets ``mesh_id`` and ``owner``. The other nodes get the next ids
+    in depth-first pre-order.
     """
     owner_fn = _make_owner_fn(entity_owners or {}, owner_by_tag or {})
     data = _collect_with(owner_fn, mesh_id, owner)
-    children = split_by_volume(data, _collect_volume_parts(owner_fn))
-    return MeshDataTree(
-        mesh_id=mesh_id, owner=owner,
-        children=[replace(child, mesh_id=mesh_id + 1 + i)
-                  for i, child in enumerate(children)],
-    )
+    parts = split_by_volume(data, _collect_volume_parts(owner_fn))
+    parts = [localize_ids(part) for part in parts]
+
+    def _node(inst):
+        if not inst.children:
+            if inst.volume_index is None:
+                raise ValueError(
+                    "Composite mesh export: the instance tree is not matched "
+                    "to the volumes (call match_volumes first).")
+            return parts[inst.volume_index]
+        return MeshDataTree(mesh_id=0, owner=inst.name,
+                            children=[_node(ch) for ch in inst.children])
+
+    children = (list(parts) if tree is None
+                else [_node(ch) for ch in tree.children])
+    root = MeshDataTree(mesh_id=mesh_id, owner=owner, children=children)
+    _assign_mesh_ids(root, mesh_id)
+    return root
+
+
+def _assign_mesh_ids(root: MeshDataTree, first_id: int) -> None:
+    """Give each node below ``root`` the next id in depth-first pre-order."""
+    next_id = first_id
+
+    def _visit(node):
+        nonlocal next_id
+        for i, child in enumerate(node.children):
+            next_id += 1
+            if isinstance(child, MeshDataTree):
+                child.mesh_id = next_id
+                _visit(child)
+            else:
+                node.children[i] = replace(child, mesh_id=next_id)
+
+    _visit(root)

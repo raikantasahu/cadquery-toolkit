@@ -8,7 +8,8 @@ Must be called while Gmsh is initialized and a mesh has been generated.
 from xml.etree.ElementTree import Element, SubElement, ElementTree, indent
 
 from .meshdata import (
-    COMPOSITE_SCHEMA, SCHEMA, VERSION, collect, collect_composite,
+    COMPOSITE_SCHEMA, SCHEMA, VERSION, MeshDataTree, collect,
+    collect_composite,
 )
 
 
@@ -35,25 +36,36 @@ def save_as_meshdata_xml(filename: str, mesh_id: int = 1,
 def save_as_composite_meshdata_xml(filename: str, mesh_id: int = 1,
                                    owner: str = "model",
                                    entity_owners: dict = None,
-                                   owner_by_tag: dict = None) -> None:
+                                   owner_by_tag: dict = None,
+                                   tree=None) -> None:
     """Write the current Gmsh mesh to a composite MeshData XML file.
 
     The root ``<Mesh schema="rsa.composite_mesh">`` holds one child ``<Mesh>``
-    per part (Gmsh volume); each child is a full MeshData element. Arguments as
+    for each child of the composite: a full MeshData element for a part, or a
+    nested composite element for a sub-assembly. ``tree`` is the matched
+    instance tree (see :func:`meshdata.collect_composite`); without it, the
+    root has one part per Gmsh volume. Other arguments as
     :func:`save_as_meshdata_xml`. Raises ValueError when the mesh cannot be
     split exactly by part (see :func:`meshdata.split_by_volume`).
     """
-    tree = collect_composite(mesh_id=mesh_id, owner=owner,
+    data = collect_composite(mesh_id=mesh_id, owner=owner,
                              entity_owners=entity_owners,
-                             owner_by_tag=owner_by_tag)
+                             owner_by_tag=owner_by_tag, tree=tree)
+    _write_xml(filename, _composite_element(data))
+
+
+def _composite_element(tree: MeshDataTree) -> Element:
+    """One composite as a ``<Mesh schema="rsa.composite_mesh">`` element."""
     root = Element(
         "Mesh",
         schema=COMPOSITE_SCHEMA, version=str(VERSION),
         id=str(tree.mesh_id), owner=tree.owner,
     )
     for child in tree.children:
-        root.append(_mesh_element(child))
-    _write_xml(filename, root)
+        root.append(_composite_element(child)
+                    if isinstance(child, MeshDataTree)
+                    else _mesh_element(child))
+    return root
 
 
 def _mesh_element(data) -> Element:

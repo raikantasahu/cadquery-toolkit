@@ -23,6 +23,64 @@ import os
 import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 
+# The fewest points that a curved edge gets: enough to tell it from its chord.
+_MIN_CURVE_SAMPLES = 5
+
+
+def _edge_points(edge):
+    """The sample points of an edge, for display and for owner matching.
+
+    The deflection rule gives a flat arc or a tiny circle only its end
+    points, so a curved edge gets at least ``_MIN_CURVE_SAMPLES``. A straight
+    edge keeps its two end points, whatever its curve type (a line, or a
+    straight B-spline from some STEP exports). When the deflection rule
+    fails, the fixed count is tried; when that fails too, the deflection
+    points are kept. Raises when no edge points can be made.
+    """
+    try:
+        points = edge.discretize(Deflection=0.05)
+    except Exception:
+        points = []
+    straight = _is_straight(edge, points)
+    if not points or (len(points) < _MIN_CURVE_SAMPLES and not straight):
+        # A straight edge needs only its end points; a line whose deflection
+        # sampling failed gets them here, not from the fallback.
+        try:
+            points = edge.discretize(
+                Number=2 if straight else _MIN_CURVE_SAMPLES)
+        except Exception:
+            pass
+    if len(points) < 2:
+        raise ValueError("no sample points")
+    return points
+
+
+def _is_straight(edge, points):
+    """True for an open edge that lies on the chord of its end points.
+
+    Seven inside points are tested, not one: an S-shaped curve crosses its
+    chord at its middle."""
+    try:
+        if type(edge.Curve).__name__ == "Line":
+            return True
+    except Exception:
+        pass
+    if len(points) < 2:
+        return False
+    p0, p1 = points[0], points[-1]
+    chord = (p1 - p0).Length
+    size = 1.0 + max(abs(c) for c in (p0.x, p0.y, p0.z, p1.x, p1.y, p1.z))
+    if chord <= 1e-9 * size:
+        return False  # closed or one point
+    try:
+        t0, t1 = edge.FirstParameter, edge.LastParameter
+        inside = [edge.valueAt(t0 + (t1 - t0) * i / 8) for i in range(1, 8)]
+    except Exception:
+        return False
+    return all(((q - p0).cross(p1 - p0)).Length / chord <= 1e-9 * size
+               for q in inside)
+
+
 logger = logging.getLogger(__name__)
 
 try:
@@ -211,10 +269,16 @@ class _FreeCADShape:
 
             vertex_locations: List[float] = []
             try:
-                points = edge.discretize(Deflection=0.05)
+                points = _edge_points(edge)
                 for pnt in points:
                     vertex_locations.extend([pnt.x, pnt.y, pnt.z])
             except Exception:
+                # A curved edge with only its vertex points looks like its
+                # chord, or like one point when it is closed: it can lose its
+                # mesh owner. Say so.
+                logger.warning(
+                    "Edge E%d: no sample points; its two vertex points are "
+                    "used, so it may get no mesh owner.", edge_index)
                 try:
                     pnt1 = start_vertex.Point
                     pnt2 = end_vertex.Point
@@ -334,6 +398,36 @@ class _FreeCADShape:
     # Mass properties
     # ------------------------------------------------------------------
 
+    def _center_of_mass(self):
+        shape = self.freecad_shape
+        try:
+            com = shape.CenterOfMass
+            return [com.x, com.y, com.z]
+        except AttributeError:
+            pass
+        try:
+            com = shape.centerOfMass()
+            return [com.x, com.y, com.z]
+        except Exception:
+            pass
+        try:
+            # A shape read from STEP can be a generic Part.Shape with no
+            # CenterOfMass; its solids have one. Weight them by volume.
+            solids = shape.Solids
+            total = sum(s.Volume for s in solids)
+            if solids and total > 0:
+                return [sum(s.Volume * s.CenterOfMass[i] for s in solids) / total
+                        for i in range(3)]
+        except Exception:
+            pass
+        try:
+            bbox = shape.BoundBox
+            return [(bbox.XMin + bbox.XMax) / 2,
+                    (bbox.YMin + bbox.YMax) / 2,
+                    (bbox.ZMin + bbox.ZMax) / 2]
+        except Exception:
+            return [0.0, 0.0, 0.0]
+
     def _calculate_properties(self) -> Dict[str, Any]:
         # Volume
         try:
@@ -345,23 +439,7 @@ class _FreeCADShape:
                 volume = 0.0
 
         # Center of mass
-        try:
-            com = self.freecad_shape.CenterOfMass
-            center_of_mass = [com.x, com.y, com.z]
-        except AttributeError:
-            try:
-                com = self.freecad_shape.centerOfMass()
-                center_of_mass = [com.x, com.y, com.z]
-            except Exception:
-                try:
-                    bbox = self.freecad_shape.BoundBox
-                    center_of_mass = [
-                        (bbox.XMin + bbox.XMax) / 2,
-                        (bbox.YMin + bbox.YMax) / 2,
-                        (bbox.ZMin + bbox.ZMax) / 2,
-                    ]
-                except Exception:
-                    center_of_mass = [0.0, 0.0, 0.0]
+        center_of_mass = self._center_of_mass()
 
         # Moments of inertia
         try:

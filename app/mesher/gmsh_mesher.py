@@ -661,7 +661,8 @@ class GmshMesher:
                                        selections: list = None) -> None:
         """Write the generated mesh to a composite MeshData XML file.
 
-        A root with one child MeshData per part (Gmsh volume). Arguments as
+        A root with one child per part, nested by sub-assembly when the model
+        is a ``cq.Assembly`` (see :meth:`_instance_tree`). Arguments as
         :meth:`save_as_meshdata_xml`. Delegates to the XML exporter; does NOT
         finalize Gmsh.
         """
@@ -676,6 +677,7 @@ class GmshMesher:
             owner=owner or self.model_name,
             entity_owners=entity_owners,
             owner_by_tag=owner_by_tag,
+            tree=self._instance_tree(),
         )
 
     def save_as_meshdata_json(self, filename: str, mesh_id: int = 1,
@@ -707,7 +709,8 @@ class GmshMesher:
                                         selections: list = None) -> None:
         """Write the generated mesh to a composite MeshData JSON file.
 
-        A root with one child MeshData per part (Gmsh volume). Arguments as
+        A root with one child per part, nested by sub-assembly when the model
+        is a ``cq.Assembly`` (see :meth:`_instance_tree`). Arguments as
         :meth:`save_as_meshdata_json`. Delegates to the JSON exporter; does
         NOT finalize Gmsh.
         """
@@ -722,7 +725,23 @@ class GmshMesher:
             owner=owner or self.model_name,
             entity_owners=entity_owners,
             owner_by_tag=owner_by_tag,
+            tree=self._instance_tree(),
         )
+
+    def _instance_tree(self):
+        """The assembly's instance tree matched to the Gmsh volumes, or None.
+
+        A ``cq.Assembly`` gives a nested composite with the structure of the
+        assembly (docs/plans/Nested-Composite-Mesh/). Any other model gives a
+        flat composite. Raises ValueError when the tree does not match.
+        """
+        import cadquery as cq
+        if not isinstance(self.cq_object, cq.Assembly):
+            return None
+        from .instance_tree import build_instance_tree, match_volumes
+        tree = build_instance_tree(self.cq_object)
+        match_volumes(tree)
+        return tree
 
     def _import_geometry(self) -> None:
         """Export CadQuery object to a temporary STEP file and import into Gmsh.

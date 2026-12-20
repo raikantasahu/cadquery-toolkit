@@ -33,10 +33,11 @@ Example config (mesh_config.yaml):
       format: xml             # xml, json (MeshData formats), or msh;
                               # an -o extension overrides it
       composite: true         # optional, xml/json only: true or false
-                              # (default true when the key is absent;
-                              # an empty value is an error). One child
-                              # mesh per Gmsh volume; a model with one
-                              # volume always gives a single mesh
+                              # (an empty value is an error). One child
+                              # mesh per part, nested by sub-assembly.
+                              # When the key is absent: a composite for
+                              # two or more volumes, else a single mesh.
+                              # When it is true: always a composite
 """
 
 import argparse
@@ -137,7 +138,10 @@ def _parse_owners(owners_cfg, parser):
     entity_owners) or a geometric list of entries with ``owner``, ``kind``
     (vertex/edge/face/part) and geometry (``at: [x,y,z]`` for vertex/face/part,
     ``samples: [[x,y,z], ...]`` for edge; faces accept ``area``; vertices accept
-    ``part`` for disambiguation) — returned as resolver selections.
+    ``part`` for disambiguation; parts accept ``volume``; faces and parts accept
+    ``samples``, points that lie on the face or on the part's surface; vertices,
+    edges and faces accept ``part_owner``, the owner of a part entry that holds
+    them) — returned as resolver selections.
     """
     if not owners_cfg:
         return {}, None
@@ -171,12 +175,29 @@ def _parse_owners(owners_cfg, parser):
                     anchor["part"] = int(e["part"])
             elif kind == "part":
                 anchor = {"kind": "part", "centroid": at}
+                if e.get("volume") is not None:
+                    anchor["volume_measure"] = float(e["volume"])
+                if e.get("samples"):
+                    anchor["surface_samples"] = _points(e["samples"], kind, parser)
             else:
                 anchor = {"kind": "face", "centroid": at}
                 if e.get("area") is not None:
                     anchor["area"] = float(e["area"])
+                if e.get("samples"):
+                    anchor["facet_samples"] = _points(e["samples"], kind, parser)
+        if e.get("part_owner") is not None:
+            if kind == "part":
+                parser.error("a part owner cannot have 'part_owner'")
+            anchor["part_owner"] = str(e["part_owner"])
         selections.append((anchor, str(owner), bool(e.get("required", True))))
     return {}, selections
+
+
+def _points(samples, kind, parser):
+    if not (isinstance(samples, list)
+            and all(isinstance(p, (list, tuple)) and len(p) == 3 for p in samples)):
+        parser.error(f"{kind} owner 'samples' must be [[x,y,z], ...]")
+    return [tuple(map(float, p)) for p in samples]
 
 
 _DIM_LABEL = {0: "vertex", 1: "edge", 2: "face", 3: "part"}
@@ -318,6 +339,7 @@ def main():
             f"unknown output format '{output_format}' "
             f"(expected one of: {', '.join(_FORMAT_EXTENSIONS)})"
         )
+    composite_explicit = "composite" in output_cfg
     composite = output_cfg.get("composite", True)
     if not isinstance(composite, bool):
         parser.error(f"output.composite must be true or false "
@@ -363,7 +385,8 @@ def main():
 
     # MeshData formats: a model with two or more parts is written as a
     # composite (one child mesh per part) unless output.composite is false.
-    if composite and stats["volume_count"] > 1:
+    # An explicit output.composite: true gives a composite for one part too.
+    if composite and (stats["volume_count"] > 1 or composite_explicit):
         save_meshdata = {"xml": mesher.save_as_composite_meshdata_xml,
                          "json": mesher.save_as_composite_meshdata_json}
     else:

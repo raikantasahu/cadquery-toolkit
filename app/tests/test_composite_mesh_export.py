@@ -145,7 +145,7 @@ def test_split_rejects_two_parts_with_the_same_owner():
         split_by_volume(_synthetic(), parts)
 
 
-# ── T3 — split: owners and global ids (R5, R6, pure) ────────────────────────
+# ── T3 — split: owners and global ids (R6, pure; ids are made local later) ────────────────────────
 
 def test_split_keeps_owners_and_global_ids():
     data = _synthetic()
@@ -313,13 +313,69 @@ def _canon(item):
     return json.dumps(item, sort_keys=True)
 
 
+def _leaves(comp):
+    """The leaf meshes of a composite dict, in depth-first order."""
+    out = []
+    for child in comp["children"]:
+        out += _leaves(child) if "children" in child else [child]
+    return out
+
+
+def _by_position(mesh):
+    """``{list key: [canonical item]}`` with every id replaced by positions.
+
+    A leaf has local ids and the single mesh has global ids, so the oracle
+    compares items by node position (Nested-Composite-Mesh R7). Element,
+    boundary-edge and boundary-face ids are dropped; a container's edge and
+    face ids become the node positions of those items.
+    """
+    loc = {n["id"]: n["location"] for n in mesh["nodes"]}
+    edges = {e["id"]: [loc[n] for n in e["nodes"]] for e in mesh["boundaryEdges"]}
+    faces = {f["id"]: [loc[n] for n in f["nodes"]] for f in mesh["boundaryFaces"]}
+    return {
+        "nodes": [_canon(n["location"]) for n in mesh["nodes"]],
+        "fragments": [_canon({
+            "elementType": f["elementType"], "owner": f["owner"],
+            "elements": [[loc[n] for n in e["nodes"]] for e in f["elements"]]})
+            for f in mesh["fragments"]],
+        "boundaryEdges": [_canon(v) for v in edges.values()],
+        "boundaryFaces": [_canon(v) for v in faces.values()],
+        "meshEntityContainers": [_canon({
+            "owner": c["owner"], "containerKey": c["containerKey"],
+            "nodes": sorted(loc[n] for n in c["nodeIds"]),
+            "edges": [edges[e] for e in c.get("edgeIds", [])],
+            "faces": [faces[f] for f in c.get("faceIds", [])]})
+            for c in mesh["meshEntityContainers"]],
+    }
+
+
 def _assert_partition(single, comp):
-    """Oracle: the children's lists equal the single-mesh lists as multisets,
-    and no item is in two children."""
+    """Oracle: the leaves' lists equal the single-mesh lists as multisets,
+    compared by node position.
+
+    Equal multisets also mean that no item is in two leaves. Two parts in
+    contact have distinct nodes at the same position, so a position may occur
+    twice in both lists.
+    """
+    ref = _by_position(single)
+    leaves = [_by_position(leaf) for leaf in _leaves(comp)]
     for key in _LISTS:
-        union = [_canon(x) for child in comp["children"] for x in child[key]]
-        assert sorted(union) == sorted(_canon(x) for x in single[key]), key
-        assert len(union) == len(set(union)), f"{key}: item in two children"
+        union = [x for leaf in leaves for x in leaf[key]]
+        assert sorted(union) == sorted(ref[key]), key
+
+
+def _assert_local_ids(leaf):
+    """Nodes, elements, boundary edges and faces are numbered 1..n."""
+    def _ids(items):
+        return [x["id"] for x in items]
+    assert _ids(leaf["nodes"]) == list(range(1, len(leaf["nodes"]) + 1))
+    elems = [e for f in leaf["fragments"] for e in f["elements"]]
+    assert _ids(elems) == list(range(1, len(elems) + 1))
+    for key in ("boundaryEdges", "boundaryFaces"):
+        assert _ids(leaf[key]) == list(range(1, len(leaf[key]) + 1)), key
+    for c in leaf["meshEntityContainers"]:
+        assert set(c.get("edgeIds", [])) <= set(_ids(leaf["boundaryEdges"]))
+        assert set(c.get("faceIds", [])) <= set(_ids(leaf["boundaryFaces"]))
 
 
 def _assert_closure(child):
@@ -333,18 +389,21 @@ def _assert_closure(child):
 
 
 def _assert_children_match_gmsh_volumes(comp):
-    """Cross-check: child i's nodes equal Gmsh's node set of volume i.
+    """Cross-check: leaf i's node positions equal those of Gmsh volume i.
 
     Not an independent oracle: the code uses the same Gmsh call. The partition
     and closure checks are the proof. Gmsh must still be open (call before
     core.finalize()).
     """
     vols = gmsh.model.getEntities(3)
-    assert len(vols) == len(comp["children"])
-    for i, child in enumerate(comp["children"]):
-        tags, _, _ = gmsh.model.mesh.getNodes(3, vols[i][1],
-                                              includeBoundary=True)
-        assert {n["id"] for n in child["nodes"]} == {int(t) for t in tags}
+    leaves = _leaves(comp)
+    assert len(vols) == len(leaves)
+    for i, leaf in enumerate(leaves):
+        _tags, coords, _ = gmsh.model.mesh.getNodes(3, vols[i][1],
+                                                    includeBoundary=True)
+        gmsh_pos = {tuple(float(c) for c in coords[k:k + 3])
+                    for k in range(0, len(coords), 3)}
+        assert {tuple(n["location"]) for n in leaf["nodes"]} == gmsh_pos
 
 
 def _check_composite(single, comp):
@@ -352,10 +411,11 @@ def _check_composite(single, comp):
     assert comp["schema"] == "rsa.composite_mesh"
     assert comp["version"] == 1
     assert comp["id"] == 1
-    for child in comp["children"]:
+    for child in _leaves(comp):
         assert list(child) == _LEAF_KEYS
         assert child["schema"] == "rsa.mesh"
         _assert_closure(child)
+        _assert_local_ids(child)
     _assert_partition(single, comp)
     _assert_children_match_gmsh_volumes(comp)
 
@@ -423,7 +483,6 @@ def test_composite_twocubes_owned_entities(fixtures, tmp_path):
     assert owners.count("contact-line") == 2
     c1, c2 = comp["children"]
     assert (c1["owner"], c2["owner"]) == ("c1", "c2")
-    contact_nodes = []
     for child in (c1, c2):
         conts = [c for c in child["meshEntityContainers"]
                  if c["owner"] == "contact-line"]
@@ -432,8 +491,6 @@ def test_composite_twocubes_owned_entities(fixtures, tmp_path):
         assert set(conts[0]["nodeIds"]) <= set(loc)
         assert all(_near(loc[n][0], 1.0) and _near(loc[n][2], 0.0)
                    for n in conts[0]["nodeIds"])
-        contact_nodes.append(set(conts[0]["nodeIds"]))
-    assert not contact_nodes[0] & contact_nodes[1]
     for label in ("face-x0", "vertex-origin"):
         assert [c["owner"] for c in c1["meshEntityContainers"]].count(label) == 1
         assert label not in [c["owner"] for c in c2["meshEntityContainers"]]
@@ -570,10 +627,29 @@ def test_step_cli_composite_false_writes_single(fixtures, tmp_path):
 def test_step_cli_one_part_writes_single(tmp_path):
     step = tmp_path / "box.step"
     cq.exporters.export(cq.Workplane("XY").box(10, 20, 30), str(step))
-    res, out = _run_step_cli(step, tmp_path,
-                             {"format": "json", "composite": True})
+    res, out = _run_step_cli(step, tmp_path, {"format": "json"})
     assert res.returncode == 0, res.stderr[-800:]
     assert list(_load(out)) == _LEAF_KEYS
+
+
+def test_step_cli_one_part_explicit_composite_writes_one_leaf(tmp_path):
+    """Nested-Composite-Mesh R9: an explicit ``composite: true`` gives a
+    composite with one leaf for a model with one volume."""
+    step = tmp_path / "box.step"
+    cq.exporters.export(cq.Workplane("XY").box(10, 20, 30), str(step))
+    for fmt, name in (("json", "out.json"), ("xml", "out.xml")):
+        res, out = _run_step_cli(step, tmp_path,
+                                 {"format": fmt, "composite": True}, name)
+        assert res.returncode == 0, res.stderr[-800:]
+        if fmt == "json":
+            comp = _load(out)
+            assert list(comp) == _ROOT_KEYS
+            assert [c["id"] for c in comp["children"]] == [2]
+            assert list(comp["children"][0]) == _LEAF_KEYS
+        else:
+            root, children = _xml_children(out)
+            assert root.get("schema") == "rsa.composite_mesh"
+            assert [c.get("schema") for c in children] == ["rsa.mesh"]
 
 
 def test_step_cli_rejects_a_non_bool_composite(fixtures, tmp_path):
