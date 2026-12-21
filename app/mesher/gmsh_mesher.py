@@ -149,6 +149,18 @@ def sag_tol_to_elements_per_circle(relative_sag_tol: float,
     return float(max(min_n, math.ceil(n)))
 
 
+def _min_size(element_size: float, relative_sag_tol: Optional[float]) -> float:
+    """The lower size bound for a part with this size and sag tolerance.
+
+    A sag tolerance lets curves refine below element_size, but with a LOWER
+    BOUND: a bound of 0 ("no lower bound") lets a tiny-radius feature on a
+    foreign STEP drive the size toward zero, exploding the mesh density until
+    gmsh crashes (segfault). A small fraction of element_size bounds the
+    worst-case density.
+    """
+    return element_size * (0.05 if relative_sag_tol else 0.5)
+
+
 class MeshType(enum.Enum):
     """Supported volumetric mesh element types."""
     TET4 = "tet4"
@@ -254,16 +266,21 @@ class MeshConfig:
         relative_sag_tolerance: optional curvature-driven refinement (δ/R).
         extrusion:              optional ExtrusionSpec (-> structured hex8).
         refinements:            local/contact RefinementSpec list (tet/recombine).
+        part_sizes:             PartSize list: the size and sag tolerance of
+                                single parts; a part with no entry uses the
+                                two values above.
     """
     mesh_type: MeshType = MeshType.TET4
     element_size: float = 5.0
     relative_sag_tolerance: Optional[float] = None
     extrusion: Optional["ExtrusionSpec"] = None
     refinements: List["RefinementSpec"] = field(default_factory=list)
+    part_sizes: list = field(default_factory=list)
 
 
 def create_mesh(model, mesh_type_str, element_size, model_name="model",
-                relative_sag_tolerance=None, extrusion=None, refinements=None):
+                relative_sag_tolerance=None, extrusion=None, refinements=None,
+                part_sizes=None):
     """Generate a volumetric mesh and return the mesher with statistics.
 
     Args:
@@ -275,6 +292,7 @@ def create_mesh(model, mesh_type_str, element_size, model_name="model",
             S = δ/R. See ``GmshMesher.generate``.
         extrusion: Optional ``ExtrusionSpec`` for extruded hex8. See
             ``GmshMesher.generate``.
+        part_sizes: Optional ``PartSize`` list. See ``MeshConfig``.
 
     Returns:
         Tuple of (GmshMesher, stats_dict). The mesher holds the generated
@@ -284,7 +302,8 @@ def create_mesh(model, mesh_type_str, element_size, model_name="model",
     config = MeshConfig(
         mesh_type=MESH_TYPES[mesh_type_str], element_size=element_size,
         relative_sag_tolerance=relative_sag_tolerance,
-        extrusion=extrusion, refinements=refinements or [])
+        extrusion=extrusion, refinements=refinements or [],
+        part_sizes=part_sizes or [])
     stats = mesher.generate(config)
     return mesher, stats
 
@@ -527,14 +546,14 @@ class GmshMesher:
             return self._run_generate(
                 config.mesh_type, config.element_size,
                 config.relative_sag_tolerance, config.extrusion,
-                config.refinements)
+                config.refinements, config.part_sizes)
         except Exception:
             self.finalize()
             raise
 
     def _run_generate(self, mesh_type: MeshType, element_size: float,
                       relative_sag_tolerance, extrusion,
-                      refinements) -> dict:
+                      refinements, part_sizes) -> dict:
         """Build the mesh in the already-initialized gmsh session.
 
         Split out of :meth:`generate` so the init + finalize-on-error wrapper
@@ -543,6 +562,10 @@ class GmshMesher:
         gmsh.option.setNumber("General.Terminal", 0)
         gmsh.model.add(self.model_name)
 
+        if part_sizes and (extrusion is not None or refinements):
+            raise MeshValidationError(
+                "sizes for single parts are not supported with extruded hex or "
+                "with local/contact refinement.")
         if extrusion is not None:
             if mesh_type != MeshType.HEX8:
                 raise MeshValidationError(
@@ -559,6 +582,12 @@ class GmshMesher:
         self._configure_mesh(mesh_type, element_size, relative_sag_tolerance,
                              refinements)
         self._apply_refinement_fields(refinements, element_size)
+        if part_sizes:
+            from .part_sizes import PartSize, apply_part_sizes
+            apply_part_sizes(
+                part_sizes, self._leaves, self._compound,
+                PartSize((), element_size, relative_sag_tolerance),
+                sag_tol_to_elements_per_circle, _min_size)
 
         gmsh.model.mesh.generate(3)
         self._assert_hex_valid(mesh_type)
@@ -787,19 +816,15 @@ class GmshMesher:
         if relative_sag_tolerance and relative_sag_tolerance > 0:
             n = sag_tol_to_elements_per_circle(relative_sag_tolerance)
             gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", n)
-            # Allow curves to refine below element_size, but keep a LOWER BOUND:
-            # a bound of 0 ("no lower bound") lets a tiny-radius feature on a
-            # foreign STEP drive the size toward zero, exploding the mesh density
-            # until gmsh crashes (segfault). Floor at a small fraction of
-            # element_size to bound worst-case density.
             gmsh.option.setNumber("Mesh.CharacteristicLengthMin",
-                                  element_size * 0.05)
+                                  _min_size(element_size, relative_sag_tolerance))
         elif refinements:
             # Refinement fields prescribe sizes well below element_size; relax
             # the lower clamp (0 = no bound) so they are not clamped back up.
             gmsh.option.setNumber("Mesh.CharacteristicLengthMin", 0.0)
         else:
-            gmsh.option.setNumber("Mesh.CharacteristicLengthMin", element_size * 0.5)
+            gmsh.option.setNumber("Mesh.CharacteristicLengthMin",
+                                  _min_size(element_size, None))
 
         if mesh_type == MeshType.TET4:
             # Default Delaunay tetrahedral meshing, no recombination

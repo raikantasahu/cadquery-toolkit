@@ -197,7 +197,7 @@ def test_the_mesher_writes_identity_owners(tmp_path):
             + [IdentityOwner("Face 7", (1,), "F0")])
     finally:
         mesher.finalize()
-    text = out.read_text()
+    text = out.read_text(encoding="utf-8")
     assert all(f'"Part {i}"' in text for i in range(3))
     assert '"Face 7"' in text
 

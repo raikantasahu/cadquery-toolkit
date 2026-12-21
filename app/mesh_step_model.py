@@ -28,6 +28,12 @@ Example config (mesh_config.yaml):
         samples: [[0, 0, -10], [0, 20, -10]]   # an edge (contact line)
         fineSize: 0.05
         radius: 1.0
+      # Optional: the settings of single parts of an assembly, by component
+      # index path. A key that is absent takes the value above.
+      parts:
+        - part: [1, 0]
+          elementSize: 1.0
+          relativeSagTolerance: 0.01
 
     output:
       format: xml             # xml, json (MeshData formats), or msh;
@@ -131,6 +137,33 @@ def _parse_refine_part(entry, key, parser):
         parser.error(f"mesh.{key}: 'part' must be an integer index")
 
 
+def _is_part_path(part):
+    """True for a component index path: a list of integers >= 0."""
+    return isinstance(part, list) and all(
+        isinstance(i, int) and i >= 0 for i in part)
+
+
+def _parse_part_sizes(mesh_cfg, parser):
+    """Build the PartSize list from ``mesh.parts``."""
+    from mesher.part_sizes import PartSize
+    entries = mesh_cfg.get("parts") or []
+    if not isinstance(entries, list):
+        parser.error("mesh.parts must be a list")
+    sizes = {}
+    for entry in entries:
+        if not isinstance(entry, dict) or not _is_part_path(entry.get("part")):
+            parser.error("each mesh.parts entry needs 'part': a list of "
+                         "component indexes")
+        path = tuple(entry["part"])
+        if path in sizes:
+            parser.error(f"mesh.parts has two entries for part {list(path)}")
+        _, size, sag = parse_mesh_basics({**mesh_cfg, **entry}, parser.error)
+        if size <= 0:
+            parser.error(f"mesh.parts: elementSize must be positive (got {size})")
+        sizes[path] = PartSize(path, size, sag)
+    return list(sizes.values())
+
+
 def _parse_owners(owners_cfg, parser):
     """Return ``(entity_owners, selections)`` from the config's ``owners``.
 
@@ -195,9 +228,7 @@ def _identity_owners(owners_cfg, parser):
             parser.error("owners: identity and geometric entries cannot be "
                          "mixed")
         owner, part, pid = e.get("owner"), e.get("part", []), e.get("id")
-        if not owner or not (isinstance(part, list)
-                             and all(isinstance(i, int) and i >= 0
-                                     for i in part)):
+        if not owner or not _is_part_path(part):
             parser.error("identity owner needs 'owner' and 'part': a list of "
                          "component indexes")
         if pid is not None and not isinstance(pid, str):
@@ -343,6 +374,8 @@ def main():
             "mesh.localRefinement/contactRefinement cannot be combined with "
             "mesh.extrusion (extruded hex)")
 
+    part_sizes = _parse_part_sizes(mesh_cfg, parser)
+
     output_format = output_cfg.get("format", "msh")
     if output_format not in _FORMAT_EXTENSIONS:
         parser.error(
@@ -378,6 +411,7 @@ def main():
         parser.error("Gmsh is not installed. Run: pip install gmsh")
 
     # --- Mesh ---
+    from mesher.part_sizes import PartSizeError
     model = step_importer.read(str(input_path))
 
     try:
@@ -385,8 +419,9 @@ def main():
             model, element_type_str, element_size, model_name=name,
             relative_sag_tolerance=relative_sag_tolerance,
             extrusion=extrusion, refinements=refinements,
+            part_sizes=part_sizes,
         )
-    except MeshValidationError as e:
+    except (MeshValidationError, PartSizeError) as e:
         # create_mesh's generate() finalizes the session on error.
         parser.error(str(e))
 

@@ -177,6 +177,19 @@ def build_owner_map(owners: List[IdentityOwner], leaves: List[Leaf],
     return result
 
 
+def part_volumes(leaves: List[Leaf], compound) -> Dict[Tuple[int, ...], List[int]]:
+    """Part path -> the Gmsh volume tags of the part."""
+    whole = TopTools_IndexedMapOfShape()
+    TopExp.MapShapes_s(compound, TopAbs_SOLID, whole)
+    result = {}
+    for leaf in leaves:
+        solids = TopTools_IndexedMapOfShape()
+        TopExp.MapShapes_s(leaf.shape, TopAbs_SOLID, solids)
+        result[leaf.path] = [whole.FindIndex(solids.FindKey(i))
+                             for i in range(1, solids.Extent() + 1)]
+    return result
+
+
 def _parse_id(pid, what):
     dim = _DIM_OF_LETTER.get(pid[:1])
     if dim is None or not pid[1:].isdigit():
