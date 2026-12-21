@@ -138,10 +138,11 @@ def _parse_owners(owners_cfg, parser):
     entity_owners) or a geometric list of entries with ``owner``, ``kind``
     (vertex/edge/face/part) and geometry (``at: [x,y,z]`` for vertex/face/part,
     ``samples: [[x,y,z], ...]`` for edge; faces accept ``area``; vertices accept
-    ``part`` for disambiguation; parts accept ``volume``; faces and parts accept
-    ``samples``, points that lie on the face or on the part's surface; vertices,
-    edges and faces accept ``part_owner``, the owner of a part entry that holds
-    them) — returned as resolver selections.
+    ``part`` for disambiguation) — returned as resolver selections — or an
+    identity list of entries with ``owner``, ``part`` (the component index
+    path, ``[]`` for the top-level part) and an optional ``id`` (a PersistentID
+    of that part, such as ``F3``; no ``id`` owns the part's volumes) — returned
+    as ``IdentityOwner`` selections. A list has one form only.
     """
     if not owners_cfg:
         return {}, None
@@ -149,6 +150,9 @@ def _parse_owners(owners_cfg, parser):
         return owners_cfg, None
     if not isinstance(owners_cfg, list):
         parser.error("owners must be a mapping (legacy) or a list (geometric)")
+
+    if any(isinstance(e, dict) and "kind" not in e for e in owners_cfg):
+        return {}, _identity_owners(owners_cfg, parser)
 
     selections = []
     for e in owners_cfg:
@@ -175,29 +179,31 @@ def _parse_owners(owners_cfg, parser):
                     anchor["part"] = int(e["part"])
             elif kind == "part":
                 anchor = {"kind": "part", "centroid": at}
-                if e.get("volume") is not None:
-                    anchor["volume_measure"] = float(e["volume"])
-                if e.get("samples"):
-                    anchor["surface_samples"] = _points(e["samples"], kind, parser)
             else:
                 anchor = {"kind": "face", "centroid": at}
                 if e.get("area") is not None:
                     anchor["area"] = float(e["area"])
-                if e.get("samples"):
-                    anchor["facet_samples"] = _points(e["samples"], kind, parser)
-        if e.get("part_owner") is not None:
-            if kind == "part":
-                parser.error("a part owner cannot have 'part_owner'")
-            anchor["part_owner"] = str(e["part_owner"])
         selections.append((anchor, str(owner), bool(e.get("required", True))))
     return {}, selections
 
 
-def _points(samples, kind, parser):
-    if not (isinstance(samples, list)
-            and all(isinstance(p, (list, tuple)) and len(p) == 3 for p in samples)):
-        parser.error(f"{kind} owner 'samples' must be [[x,y,z], ...]")
-    return [tuple(map(float, p)) for p in samples]
+def _identity_owners(owners_cfg, parser):
+    from mesher.identity_owners import IdentityOwner
+    selections = []
+    for e in owners_cfg:
+        if not isinstance(e, dict) or "kind" in e:
+            parser.error("owners: identity and geometric entries cannot be "
+                         "mixed")
+        owner, part, pid = e.get("owner"), e.get("part", []), e.get("id")
+        if not owner or not (isinstance(part, list)
+                             and all(isinstance(i, int) and i >= 0
+                                     for i in part)):
+            parser.error("identity owner needs 'owner' and 'part': a list of "
+                         "component indexes")
+        if pid is not None and not isinstance(pid, str):
+            parser.error("identity owner 'id' must be a PersistentID string")
+        selections.append(IdentityOwner(str(owner), tuple(part), pid))
+    return selections
 
 
 _DIM_LABEL = {0: "vertex", 1: "edge", 2: "face", 3: "part"}
@@ -205,15 +211,19 @@ _DIM_MEASURE = {1: "length", 2: "area", 3: "volume"}
 
 
 def _list_entities(step_path, name):
-    """Print the model's entity manifest (geometry per entity) and return."""
+    """Print the model's entity manifest (geometry per entity) and return.
+
+    The model is imported as a mesh run imports it, so the tags agree.
+    """
     import gmsh
+    from mesher.identity_owners import compound_of, import_into_gmsh, model_leaves
     from mesher.resolver import GeometricResolver
+    model = step_importer.read(step_path)
     gmsh.initialize()
     gmsh.option.setNumber("General.Terminal", 0)
     gmsh.model.add(name)
     try:
-        gmsh.merge(step_path)
-        gmsh.model.occ.synchronize()
+        import_into_gmsh(compound_of(model_leaves(model)))
         entities = GeometricResolver().describe_entities()
     finally:
         gmsh.finalize()

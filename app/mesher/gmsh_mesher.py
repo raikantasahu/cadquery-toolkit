@@ -24,8 +24,6 @@ Usage:
 import enum
 import logging
 import math
-import tempfile
-import os
 from dataclasses import dataclass, field
 from typing import List, Optional
 
@@ -501,6 +499,8 @@ class GmshMesher:
         self.model_name = model_name
         self._initialized = False
         self._resolver = None   # GeometricResolver, built after geometry import
+        self._leaves = None     # identity_owners.Leaf list, from the import
+        self._compound = None   # the OCC compound that Gmsh numbers
 
     def generate(self, config: "MeshConfig") -> dict:
         """
@@ -645,7 +645,7 @@ class GmshMesher:
         """
         if not self._initialized:
             raise RuntimeError("No mesh generated yet. Call generate() first.")
-        owner_by_tag = (self._resolver.build_owner_map(selections)
+        owner_by_tag = (self._owner_map(selections)
                         if selections else None)
         from .export.meshdata_xml_exporter import save_as_meshdata_xml
         save_as_meshdata_xml(
@@ -668,7 +668,7 @@ class GmshMesher:
         """
         if not self._initialized:
             raise RuntimeError("No mesh generated yet. Call generate() first.")
-        owner_by_tag = (self._resolver.build_owner_map(selections)
+        owner_by_tag = (self._owner_map(selections)
                         if selections else None)
         from .export.meshdata_xml_exporter import (
             save_as_composite_meshdata_xml)
@@ -693,7 +693,7 @@ class GmshMesher:
         """
         if not self._initialized:
             raise RuntimeError("No mesh generated yet. Call generate() first.")
-        owner_by_tag = (self._resolver.build_owner_map(selections)
+        owner_by_tag = (self._owner_map(selections)
                         if selections else None)
         from .export.meshdata_json_exporter import save_as_meshdata_json
         save_as_meshdata_json(
@@ -716,7 +716,7 @@ class GmshMesher:
         """
         if not self._initialized:
             raise RuntimeError("No mesh generated yet. Call generate() first.")
-        owner_by_tag = (self._resolver.build_owner_map(selections)
+        owner_by_tag = (self._owner_map(selections)
                         if selections else None)
         from .export.meshdata_json_exporter import (
             save_as_composite_meshdata_json)
@@ -727,6 +727,21 @@ class GmshMesher:
             owner_by_tag=owner_by_tag,
             tree=self._instance_tree(),
         )
+
+    def _owner_map(self, selections):
+        """The ``(dim, tag) -> owner`` map of the owner entries.
+
+        Identity entries (:class:`IdentityOwner`) map through the model's OCC
+        compound; geometric entries go to the geometric resolver.
+        """
+        from .identity_owners import IdentityOwner, build_owner_map
+        identity = [s for s in selections if isinstance(s, IdentityOwner)]
+        if not identity:
+            return self._resolver.build_owner_map(selections)
+        if len(identity) != len(selections):
+            raise ValueError("owners: identity and geometric entries cannot "
+                             "be mixed.")
+        return build_owner_map(identity, self._leaves, self._compound)
 
     def _instance_tree(self):
         """The assembly's instance tree matched to the Gmsh volumes, or None.
@@ -744,32 +759,17 @@ class GmshMesher:
         return tree
 
     def _import_geometry(self) -> None:
-        """Export CadQuery object to a temporary STEP file and import into Gmsh.
+        """Give the model's OCC shapes to Gmsh as one compound.
 
-        Type-dispatched: ``cq.exporters.export(..., STEP)`` raises a
-        DispatchError on ``cq.Assembly`` inputs in some cadquery versions
-        (no Assembly overload registered on the generic dispatcher), so
-        Assembly is routed explicitly through ``exportAssembly``.
+        No STEP round trip: Gmsh numbers exactly the compound that
+        :mod:`identity_owners` maps owner ids through (RSA Assembly-Meshing
+        D11). The parts are in depth-first assembly order, the composite leaf
+        order.
         """
-        import cadquery as cq
-
-        with tempfile.NamedTemporaryFile(
-            suffix=".step", delete=False
-        ) as tmp:
-            tmp_path = tmp.name
-
-        try:
-            if isinstance(self.cq_object, cq.Assembly):
-                from cadquery.occ_impl.exporters.assembly import exportAssembly
-                exportAssembly(self.cq_object, tmp_path)
-            else:
-                cq.exporters.export(
-                    self.cq_object, tmp_path, cq.exporters.ExportTypes.STEP
-                )
-            gmsh.merge(tmp_path)
-            gmsh.model.occ.synchronize()
-        finally:
-            os.unlink(tmp_path)
+        from .identity_owners import compound_of, import_into_gmsh, model_leaves
+        self._leaves = model_leaves(self.cq_object)
+        self._compound = compound_of(self._leaves)
+        import_into_gmsh(self._compound)
 
         # Index the imported geometry so geometric selections can be resolved to
         # entities (source-agnostic identity; tags persist through meshing).

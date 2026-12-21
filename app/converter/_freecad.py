@@ -23,64 +23,6 @@ import os
 import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 
-# The fewest points that a curved edge gets: enough to tell it from its chord.
-_MIN_CURVE_SAMPLES = 5
-
-
-def _edge_points(edge):
-    """The sample points of an edge, for display and for owner matching.
-
-    The deflection rule gives a flat arc or a tiny circle only its end
-    points, so a curved edge gets at least ``_MIN_CURVE_SAMPLES``. A straight
-    edge keeps its two end points, whatever its curve type (a line, or a
-    straight B-spline from some STEP exports). When the deflection rule
-    fails, the fixed count is tried; when that fails too, the deflection
-    points are kept. Raises when no edge points can be made.
-    """
-    try:
-        points = edge.discretize(Deflection=0.05)
-    except Exception:
-        points = []
-    straight = _is_straight(edge, points)
-    if not points or (len(points) < _MIN_CURVE_SAMPLES and not straight):
-        # A straight edge needs only its end points; a line whose deflection
-        # sampling failed gets them here, not from the fallback.
-        try:
-            points = edge.discretize(
-                Number=2 if straight else _MIN_CURVE_SAMPLES)
-        except Exception:
-            pass
-    if len(points) < 2:
-        raise ValueError("no sample points")
-    return points
-
-
-def _is_straight(edge, points):
-    """True for an open edge that lies on the chord of its end points.
-
-    Seven inside points are tested, not one: an S-shaped curve crosses its
-    chord at its middle."""
-    try:
-        if type(edge.Curve).__name__ == "Line":
-            return True
-    except Exception:
-        pass
-    if len(points) < 2:
-        return False
-    p0, p1 = points[0], points[-1]
-    chord = (p1 - p0).Length
-    size = 1.0 + max(abs(c) for c in (p0.x, p0.y, p0.z, p1.x, p1.y, p1.z))
-    if chord <= 1e-9 * size:
-        return False  # closed or one point
-    try:
-        t0, t1 = edge.FirstParameter, edge.LastParameter
-        inside = [edge.valueAt(t0 + (t1 - t0) * i / 8) for i in range(1, 8)]
-    except Exception:
-        return False
-    return all(((q - p0).cross(p1 - p0)).Length / chord <= 1e-9 * size
-               for q in inside)
-
-
 logger = logging.getLogger(__name__)
 
 try:
@@ -133,13 +75,13 @@ class _FreeCADShape:
 
         self.cq_object = cadquery_object
 
-        self.vertices_map: Dict[str, int] = {}
+        self.vertices_map: Dict[str, List[Tuple[int, Any]]] = {}
         self.vertices_list: List[Dict[str, Any]] = []
         self.edges_list: List[Dict[str, Any]] = []
         self.faces_list: List[Dict[str, Any]] = []
         self.volumes_list: List[Dict[str, Any]] = []
         self.bodies_list: List[Dict[str, Any]] = []
-        self._edge_index_map: Dict[str, int] = {}
+        self._edge_index_map: Dict[str, List[Tuple[int, Any]]] = {}
 
         self.freecad_shape = self._load_to_freecad()
 
@@ -191,9 +133,18 @@ class _FreeCADShape:
                 os.remove(brep_file)
 
     def _cq_shape(self):
-        """Return the underlying CadQuery Shape (val()) for the input object."""
+        """Return the underlying CadQuery Shape for the input object.
+
+        A Workplane with two or more shapes gives their compound, as the
+        mesher does (``mesher/identity_owners.py``), so both number the same
+        entities.
+        """
+        import cadquery as cq
         obj = self.cq_object
-        # cq.Workplane has .val() returning the first Shape
+        if isinstance(obj, cq.Workplane):
+            vals = [v for v in obj.vals() if isinstance(v, cq.Shape)]
+            if len(vals) > 1:
+                return cq.Compound.makeCompound(vals)
         if hasattr(obj, "val"):
             return obj.val()
         # Already a Shape
@@ -209,20 +160,26 @@ class _FreeCADShape:
         return hashlib.md5(str(coords).encode()).hexdigest()[:16]
 
     def _extract_vertices(self) -> None:
-        vertex_index = 0
-        for vertex in self.freecad_shape.Vertexes:
-            vertex_hash = self._hash_vertex(vertex)
-            if vertex_hash not in self.vertices_map:
-                pnt = vertex.Point
-                self.vertices_list.append({
-                    "persistentID": f"V{vertex_index}",
-                    "location": [pnt.x, pnt.y, pnt.z],
-                })
-                self.vertices_map[vertex_hash] = vertex_index
-                vertex_index += 1
+        """``V{i}`` is the i-th vertex of the shape, in OCC's indexed-map order.
+
+        Two vertices at one position stay two vertices: the mesher maps ids to
+        Gmsh entities by this order (identity owners), so no merge by position.
+        """
+        for vertex_index, vertex in enumerate(self.freecad_shape.Vertexes):
+            pnt = vertex.Point
+            self.vertices_list.append({
+                "persistentID": f"V{vertex_index}",
+                "location": [pnt.x, pnt.y, pnt.z],
+            })
+            self.vertices_map.setdefault(self._hash_vertex(vertex), []).append(
+                (vertex_index, vertex))
 
     def _get_vertex_index(self, vertex) -> int:
-        return self.vertices_map.get(self._hash_vertex(vertex), -1)
+        """The index of the same vertex (``isSame``), or -1."""
+        for index, candidate in self.vertices_map.get(self._hash_vertex(vertex), []):
+            if candidate.isSame(vertex):
+                return index
+        return -1
 
     # ------------------------------------------------------------------
     # Edge extraction
@@ -250,9 +207,21 @@ class _FreeCADShape:
 
         return hashlib.md5(str((*pair, mid_coords)).encode()).hexdigest()[:16]
 
+    def _get_edge_index(self, edge) -> int:
+        """The index of the same edge (``isSame``), or -1.
+
+        The hash only narrows the search: two coincident edges (two touching
+        solids that are not fused) have one hash and stay two edges.
+        """
+        for index, candidate in self._edge_index_map.get(self._hash_edge(edge), []):
+            if candidate.isSame(edge):
+                return index
+        return -1
+
     def _extract_edges(self) -> None:
         for edge_index, edge in enumerate(self.freecad_shape.Edges):
-            self._edge_index_map[self._hash_edge(edge)] = edge_index
+            self._edge_index_map.setdefault(self._hash_edge(edge), []).append(
+                (edge_index, edge))
 
             try:
                 start_vertex = edge.firstVertex()
@@ -269,16 +238,10 @@ class _FreeCADShape:
 
             vertex_locations: List[float] = []
             try:
-                points = _edge_points(edge)
+                points = edge.discretize(Deflection=0.05)
                 for pnt in points:
                     vertex_locations.extend([pnt.x, pnt.y, pnt.z])
             except Exception:
-                # A curved edge with only its vertex points looks like its
-                # chord, or like one point when it is closed: it can lose its
-                # mesh owner. Say so.
-                logger.warning(
-                    "Edge E%d: no sample points; its two vertex points are "
-                    "used, so it may get no mesh owner.", edge_index)
                 try:
                     pnt1 = start_vertex.Point
                     pnt2 = end_vertex.Point
@@ -340,7 +303,7 @@ class _FreeCADShape:
 
             edge_list: List[int] = []
             for edge in face.Edges:
-                edge_idx = self._edge_index_map.get(self._hash_edge(edge), -1)
+                edge_idx = self._get_edge_index(edge)
                 if edge_idx >= 0:
                     edge_list.append(edge_idx)
 

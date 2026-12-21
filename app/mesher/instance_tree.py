@@ -6,8 +6,8 @@ A composite mesh keeps the structure of the assembly
 ``cq.Assembly`` and maps each leaf instance to its Gmsh volume. It knows nothing
 about MeshData.
 
-The leaf order is the depth-first order of the ``cq.Assembly``. The STEP export
-of the assembly (``exportAssembly``) gives the Gmsh volumes in the same order;
+The leaf order is the depth-first order of the ``cq.Assembly``. The mesher
+gives Gmsh the solids in the same order (``identity_owners.compound_of``);
 :func:`match_volumes` checks each pair by centre of mass and volume.
 """
 
