@@ -75,7 +75,9 @@ The single mesh stays available, because the current consumers read it.
   its own part. This feature makes no claim about face owners on a contact
   face.
 
-- **R5 — Ids.**
+- **R5 — Ids.** *(Changed by `Nested-Composite-Mesh` R6 and R7, 2026-12-18:
+  each leaf now has local ids 1..n, and a nested tree gets mesh ids in
+  depth-first pre-order.)*
   - Node, element, boundary-edge and boundary-face ids keep their global values
     from the single mesh. Thus an id is unique in the full file.
   - The root has the id that the caller gives (default 1, and the app always
@@ -128,7 +130,9 @@ The single mesh stays available, because the current consumers read it.
   `output: {format: meshdata_json_composite}` and writes the same composite
   file.
 
-- **R11 — STEP CLI.** `mesh_step_model.py` accepts
+- **R11 — STEP CLI.** *(Changed by `Nested-Composite-Mesh` R9, 2026-12-18:
+  an explicit `composite: true` gives a composite with one leaf for a model
+  with one volume.)* `mesh_step_model.py` accepts
   `output: {format: json|xml, composite: true|false}`.
   - `composite` applies to `format: json` and `format: xml`, not to `msh`.
     If it is not given, it is
@@ -175,7 +179,8 @@ The single mesh stays available, because the current consumers read it.
 - **Conformal (shared-node) assembly meshes.** This feature does not change the
   meshing step. RSA Phase 3 (one continuous mesh with shared interface nodes)
   is a separate feature. R8 guards against it.
-- **A sub-assembly tree.** The children are flat: one level, one child for each
+- **A sub-assembly tree.** *(Done in `Nested-Composite-Mesh`, 2026-12-18.)*
+  The children are flat: one level, one child for each
   solid. The app cannot save a nested assembly as MeshData yet, in either
   format. When it can, a nested assembly gives one child for each leaf solid.
 - **The `mesh: {instance, sourcePart, id}` child header.** The FE solver format
