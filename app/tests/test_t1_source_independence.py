@@ -10,15 +10,15 @@ import os
 
 import gmsh
 
-from helpers import gmsh_session
+from helpers import open_gmsh_session
 from mesher.resolver import GeometricResolver
 
 _DIST_TOL = 1e-3  # absolute (NIST parts ~hundreds of mm)
 
 
-def _face_anchors(step):
+def _list_face_anchors(step):
     out = []
-    with gmsh_session(step):
+    with open_gmsh_session(step):
         for _, t in gmsh.model.getEntities(2):
             out.append((tuple(gmsh.model.occ.getCenterOfMass(2, t)),
                         gmsh.model.occ.getMass(2, t)))
@@ -30,10 +30,10 @@ def test_anchors_resolve_across_files_of_same_geometry(nist_dir):
                             "nist_ctc_01_asme1_ap203.stp")
     geom_only = os.path.join(nist_dir, "AP203 geometry only",
                              "nist_ctc_01_asme1_rd.stp")
-    anchors = _face_anchors(with_pmi)
+    anchors = _list_face_anchors(with_pmi)
     assert anchors
 
-    with gmsh_session(geom_only):
+    with open_gmsh_session(geom_only):
         r = GeometricResolver()
         coms = {e["tag"]: e["com"] for e in r._index[2]}
         for com, area in anchors:
@@ -51,12 +51,12 @@ def test_manifest_authored_anchors_resolve_across_files(nist_dir):
                             "nist_ctc_01_asme1_ap203.stp")
     geom_only = os.path.join(nist_dir, "AP203 geometry only",
                              "nist_ctc_01_asme1_rd.stp")
-    with gmsh_session(with_pmi):
+    with open_gmsh_session(with_pmi):
         manifest = [(e["com"], e["meas"])
                     for e in GeometricResolver().describe_entities()
                     if e["dim"] == 2]
     assert manifest
-    with gmsh_session(geom_only):
+    with open_gmsh_session(geom_only):
         r = GeometricResolver()
         for com, area in manifest:
             r.resolve_face(com, area=area)  # must resolve, not raise

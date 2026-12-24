@@ -18,13 +18,13 @@ from mesher.meshdata_reader import convert_meshdata_to_pyvista
 from models.assemblies import get_assembly_function
 
 
-def _core(model, name):
+def _create_core(model, name):
     core = AppCore()
     core.set_model(model, name)
     return core
 
 
-def _part_cell_counts(grid):
+def _count_part_cells(grid):
     """Per-part cell counts, sorted (partition compared up to ordering)."""
     pi = np.asarray(grid.cell_data["part_index"])
     n = len(list_mesh_part_labels(grid))
@@ -38,11 +38,11 @@ def test_live_and_loaded_describe_same_parts(tmp_path):
     still describe the same 3 parts with the same per-part cell counts.
     """
     model = get_assembly_function("bolted_single_lap_joint")()
-    core = _core(model, "bolted")
+    core = _create_core(model, "bolted")
     mesher, _ = create_mesh(model, "tet4", 5.0)
     try:
         live = mesher.get_pyvista_mesh(part_labels=core.get_part_labels())
-        live_counts = _part_cell_counts(live)
+        live_counts = _count_part_cells(live)
         out = str(tmp_path / "bolted.json")
         save_mesh_meshdata_json(mesher, out, owner="bolted")
     finally:
@@ -53,14 +53,14 @@ def test_live_and_loaded_describe_same_parts(tmp_path):
     loaded = convert_meshdata_to_pyvista(data)
 
     assert len(list_mesh_part_labels(loaded)) == len(list_mesh_part_labels(live)) == 3
-    assert _part_cell_counts(loaded) == live_counts
+    assert _count_part_cells(loaded) == live_counts
 
 
 def test_save_is_unaffected_by_viewer_split(tmp_path):
     """T5: extracting/tagging/splitting the viewer grid leaves the saved
     MeshData byte-for-byte identical — the feature is view-only (R7)."""
     model = get_assembly_function("bolted_single_lap_joint")()
-    core = _core(model, "bolted")
+    core = _create_core(model, "bolted")
     mesher, _ = create_mesh(model, "tet4", 5.0)
     try:
         before = str(tmp_path / "before.json")

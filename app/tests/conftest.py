@@ -29,7 +29,7 @@ from models.assemblies import get_assembly_function
 from models.parts import get_part_function
 
 
-def _two_cubes():
+def _build_two_cubes():
     """F-twocubes: two unit cubes touching at the x=1 face (1:1, coincident
     interface faces/edges/vertices) — a 2-part assembly so it has CADModelData."""
     a = cq.Assembly()
@@ -42,7 +42,7 @@ def _two_cubes():
 # 2026-06-17). `bolted` exercises part *instancing*: the same plate object is
 # placed twice (bottom/top), so CADModelData stores one plate definition but two
 # childComponents; gmsh's flattened STEP has two plate solids. Counted per
-# instance (cad_counts expands childComponents) it is 1:1 — earlier thought to
+# instance (count_cad_entities expands childComponents) it is 1:1 — earlier thought to
 # "violate 1:1 via interpenetration", which was a counting error, not splitting.
 def _build_models():
     return {
@@ -52,7 +52,7 @@ def _build_models():
             "hertzian_cylinder_on_block_quarter_symmetry")(),
         "hemisphere": get_part_function("hemisphere_sector")(
             radius=10.0, sweep_angle=360.0),
-        "twocubes": _two_cubes(),
+        "twocubes": _build_two_cubes(),
         "bolted": get_assembly_function("bolted_single_lap_joint")(),
     }
 

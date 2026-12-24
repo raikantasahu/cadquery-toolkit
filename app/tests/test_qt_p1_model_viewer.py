@@ -12,14 +12,14 @@ import cadquery as cq
 import pytest
 
 import viewer.model_viewer as mv
-from helpers import cadmodeldata
+from helpers import build_cadmodeldata
 
 APP_DIR = Path(__file__).resolve().parent.parent
 
 
 @pytest.fixture(scope="module")
 def box_data():
-    return cadmodeldata(cq.Workplane("XY").box(10, 20, 30))
+    return build_cadmodeldata(cq.Workplane("XY").box(10, 20, 30))
 
 
 class Recorder:
@@ -28,21 +28,21 @@ class Recorder:
     def __init__(self):
         self.events = []
 
-    def callbacks(self):
+    def build_callbacks(self):
         def make(name):
             return lambda viewer, *args: self.events.append((name, args))
         return {f"on_{n}": make(n)
                 for n in ("opened", "closed", "mesh_loaded", "error")}
 
-    def names(self):
+    def get_names(self):
         return [name for name, _ in self.events]
 
 
 def test_mesh_loaded_reports_info(box_data):
     rec = Recorder()
-    viewer = mv.ModelViewer(**rec.callbacks())
+    viewer = mv.ModelViewer(**rec.build_callbacks())
     assert viewer.set_mesh_from_dict(box_data) is True
-    assert rec.names() == ["mesh_loaded"]
+    assert rec.get_names() == ["mesh_loaded"]
     info = rec.events[0][1][0]
     assert info["loaded"] is True and info["n_points"] > 0
 
@@ -55,16 +55,16 @@ def test_callbacks_are_optional(box_data):
 
 def test_bad_data_reports_error():
     rec = Recorder()
-    viewer = mv.ModelViewer(**rec.callbacks())
+    viewer = mv.ModelViewer(**rec.build_callbacks())
     assert viewer.set_mesh_from_dict(None) is False
-    assert rec.names() == ["error"]
+    assert rec.get_names() == ["error"]
     assert rec.events[0][1][0].startswith("Failed to create mesh:")
 
 
 def test_show_without_mesh_reports_error_and_does_not_open():
     rec = Recorder()
-    mv.ModelViewer(**rec.callbacks()).show_viewer()
-    assert rec.names() == ["error"]
+    mv.ModelViewer(**rec.build_callbacks()).show_viewer()
+    assert rec.get_names() == ["error"]
 
 
 def test_picks_are_stored_before_closed_fires(box_data, monkeypatch):
@@ -88,17 +88,17 @@ def test_picks_are_stored_before_closed_fires(box_data, monkeypatch):
 
 
 def test_closed_fires_once_even_if_the_window_fails(box_data, monkeypatch):
-    def broken_viewer(*args, **kwargs):
+    def raise_viewer_error(*args, **kwargs):
         raise RuntimeError("no display")
 
-    monkeypatch.setattr(mv, "show_pick_viewer", broken_viewer)
+    monkeypatch.setattr(mv, "show_pick_viewer", raise_viewer_error)
     rec = Recorder()
-    viewer = mv.ModelViewer(**rec.callbacks())
+    viewer = mv.ModelViewer(**rec.build_callbacks())
     viewer.set_mesh_from_dict(box_data, with_face_index=True)
     rec.events.clear()
     with pytest.raises(RuntimeError, match="no display"):
         viewer.show_viewer(pick_faces=True)
-    assert rec.names() == ["opened", "closed"]
+    assert rec.get_names() == ["opened", "closed"]
     assert viewer.is_open is False
 
 

@@ -8,7 +8,7 @@ import gui.main_window as main_window
 import viewer.model_viewer as mv
 from gui.entity_picker import pick_entities
 from gui.selection_editor import SelectionEditor, edit_selection
-from helpers import cadmodeldata
+from helpers import build_cadmodeldata
 from qt_support import boxes, fake_viewer, select_model, window  # noqa: F401
 
 PICKS = [("F0", "Face 1"), ("F3", "Face 2")]
@@ -172,7 +172,7 @@ def test_edit_selection_returns_none_on_cancel(monkeypatch, code, expected):
 
 @pytest.fixture(scope="module")
 def box_data():
-    return cadmodeldata(cq.Workplane("XY").box(10, 20, 30))
+    return build_cadmodeldata(cq.Workplane("XY").box(10, 20, 30))
 
 
 @pytest.fixture
@@ -211,10 +211,10 @@ def test_pick_entities_nothing_picked(box_data, fake_viewer):
 
 def test_pick_entities_reenables_parent_on_failure(parent, box_data,
                                                    monkeypatch):
-    def broken(*args, **kwargs):
+    def raise_error(*args, **kwargs):
         raise RuntimeError("no display")
 
-    monkeypatch.setattr(mv, "show_pick_viewer", broken)
+    monkeypatch.setattr(mv, "show_pick_viewer", raise_error)
     with pytest.raises(RuntimeError, match="no display"):
         pick_entities(parent, box_data, kind="edge")
     assert parent.isEnabled()

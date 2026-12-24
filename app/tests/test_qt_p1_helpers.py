@@ -162,7 +162,7 @@ def test_parse_positive(text, expected):
     assert parse_positive(text) == expected
 
 
-def _values(action='ok', mesh_type='tet4', extrude_checked=False,
+def _build_values(action='ok', mesh_type='tet4', extrude_checked=False,
             sag_enabled=False, rows=None):
     return build_mesh_settings_values(
         action=action, mesh_type=mesh_type, element_size=5.0,
@@ -173,11 +173,11 @@ def _values(action='ok', mesh_type='tet4', extrude_checked=False,
 
 
 def test_cancel_returns_none():
-    assert _values(action=None) is None
+    assert _build_values(action=None) is None
 
 
 def test_ok_values_match_the_gtk_dialog():
-    v = _values()
+    v = _build_values()
     assert list(v) == [
         'mesh_type', 'element_size', 'sag_enabled', 'sag_value',
         'relative_sag_tolerance', 'extrude_enabled', 'num_layers',
@@ -188,23 +188,23 @@ def test_ok_values_match_the_gtk_dialog():
     assert v['num_layers'] == 3 and type(v['num_layers']) is int
     assert v['extrusion'] is None
     assert v['_action'] == 'ok'
-    assert _values(sag_enabled=True)['relative_sag_tolerance'] == 0.01
+    assert _build_values(sag_enabled=True)['relative_sag_tolerance'] == 0.01
 
 
 def test_extrusion_counts_only_for_hex8_and_suppresses_refinement():
-    v = _values(mesh_type='hex8', extrude_checked=True)
+    v = _build_values(mesh_type='hex8', extrude_checked=True)
     assert v['extrude_enabled'] is True
     assert v['refinements'] == []
     assert v['_all_refinements'] == [VERTEX_REGION]
     assert v['extrusion'] == {'cap_face': 'F4', 'num_layers': 3}
-    v = _values(mesh_type='tet4', extrude_checked=True)
+    v = _build_values(mesh_type='tet4', extrude_checked=True)
     assert v['extrude_enabled'] is False
     assert v['extrusion'] is None
 
 
 @pytest.mark.parametrize("action", ROUND_TRIP_ACTIONS)
 def test_round_trip_actions_keep_settings_without_extrusion(action):
-    v = _values(action=action)
+    v = _build_values(action=action)
     assert v['_action'] == action
     assert 'extrusion' not in v
     assert v['_all_refinements'] == [VERTEX_REGION]

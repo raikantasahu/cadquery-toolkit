@@ -102,13 +102,13 @@ def test_display_default_is_linux_only(platform, expected):
 QT_MODULES = ("PySide6", "PySide2", "PyQt5", "PyQt6", "qtpy", "pyvistaqt")
 
 
-def _tracked_py_files():
+def _list_tracked_py_files():
     out = subprocess.run(["git", "ls-files", "*.py"], cwd=APP_DIR,
                          capture_output=True, encoding="utf-8", check=True)
     return [APP_DIR / line for line in out.stdout.splitlines()]
 
 
-def _imported_roots(path):
+def _list_imported_roots(path):
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -118,25 +118,25 @@ def _imported_roots(path):
             yield node.module.split(".")[0]
 
 
-def _may_import_qt(rel):
+def _can_import_qt(rel):
     parts = rel.parts
     return rel.as_posix() == "app_qt.py" or parts[0] in ("gui", "tests")
 
 
 def test_no_file_imports_gtk():
     offenders = [path.relative_to(APP_DIR).as_posix()
-                 for path in _tracked_py_files()
-                 if "gi" in set(_imported_roots(path))]
+                 for path in _list_tracked_py_files()
+                 if "gi" in set(_list_imported_roots(path))]
     assert offenders == [], "gi (GTK) imported by:\n" + "\n".join(offenders)
 
 
 def test_only_the_gui_layer_imports_qt():
     offenders = []
-    for path in _tracked_py_files():
+    for path in _list_tracked_py_files():
         rel = path.relative_to(APP_DIR)
-        if _may_import_qt(rel):
+        if _can_import_qt(rel):
             continue
-        bad = sorted(set(_imported_roots(path)) & set(QT_MODULES))
+        bad = sorted(set(_list_imported_roots(path)) & set(QT_MODULES))
         if bad:
             offenders.append(f"{rel.as_posix()}: {', '.join(bad)}")
     assert offenders == [], "Qt imported outside app_qt.py/gui/:\n" + "\n".join(offenders)

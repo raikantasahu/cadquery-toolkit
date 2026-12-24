@@ -16,7 +16,7 @@ import sys
 import yaml
 
 from app_core import AppCore
-from helpers import cadmodeldata
+from helpers import build_cadmodeldata
 from models.assemblies import get_assembly_function
 from models.parts import get_part_function
 from model.tessellation import find_anchor_for_pick, create_polydatas_per_part
@@ -26,11 +26,11 @@ _MODEL = "hertzian_cylinder_on_block_quarter_symmetry"
 _RADIUS = 10.0  # default cylinder_radius -> contact line at x=0, z=-RADIUS
 
 
-def _cyl_model():
+def _build_cyl_model():
     return get_assembly_function(_MODEL)()
 
 
-def _contact_edge_pids(md):
+def _find_contact_edge_pids(md):
     """The E# of the contact-line edge on each body (samples all at x=0, z=-R)."""
     pids = []
     for _label, pd in create_polydatas_per_part(md, with_face_index=True):
@@ -41,7 +41,7 @@ def _contact_edge_pids(md):
     return pids
 
 
-def _containers(path, owner):
+def _load_containers(path, owner):
     data = json.load(open(path, encoding="utf-8"))
     return [c for c in data["meshEntityContainers"] if c["owner"] == owner]
 
@@ -54,7 +54,7 @@ def _run(script, *args):
 # ── T1 — registry CLI: edge owner -> container (keystone) ───────────────────
 
 def test_registry_cli_edge_owner_exports_container(tmp_path):
-    epids = _contact_edge_pids(cadmodeldata(_cyl_model()))
+    epids = _find_contact_edge_pids(build_cadmodeldata(_build_cyl_model()))
     assert epids, "contact-line edge must be surfaced"
     cfg = {
         "mesh": {"elementType": "tet4", "elementSize": 8.0},
@@ -67,7 +67,7 @@ def test_registry_cli_edge_owner_exports_container(tmp_path):
     res = _run("app_cli.py", _MODEL, "--kind", "assembly", "-c", cfg_path,
                "-o", out)
     assert res.returncode == 0, (res.stdout + res.stderr)[-1500:]
-    conts = _containers(out, "contact-line")
+    conts = _load_containers(out, "contact-line")
     assert conts and all(c["nodeIds"] for c in conts)
 
 
@@ -75,14 +75,14 @@ def test_registry_cli_edge_owner_exports_container(tmp_path):
 
 def test_gui_bridge_edge_owner_exports_container(tmp_path):
     core = AppCore()
-    core.set_model(_cyl_model(), "cylblock")
-    epid = _contact_edge_pids(core.get_model_data())[0]
+    core.set_model(_build_cyl_model(), "cylblock")
+    epid = _find_contact_edge_pids(core.get_model_data())[0]
     core.set_edge_owners([(epid, "contact-line")])
     core.mesh({"mesh_type": "tet4", "element_size": 8.0})
     out = str(tmp_path / "out.json")
     core.save_mesh(out, "meshdata_json")
     core.finalize()
-    conts = _containers(out, "contact-line")
+    conts = _load_containers(out, "contact-line")
     assert conts and all(c["nodeIds"] for c in conts)
 
 
@@ -90,14 +90,14 @@ def test_gui_bridge_edge_owner_exports_container(tmp_path):
 
 def test_contact_edge_yields_one_container_per_body(tmp_path):
     core = AppCore()
-    core.set_model(_cyl_model(), "cylblock")
-    epid = _contact_edge_pids(core.get_model_data())[0]
+    core.set_model(_build_cyl_model(), "cylblock")
+    epid = _find_contact_edge_pids(core.get_model_data())[0]
     core.set_edge_owners([(epid, "contact-line")])
     core.mesh({"mesh_type": "tet4", "element_size": 8.0})
     out = str(tmp_path / "out.json")
     core.save_mesh(out, "meshdata_json")
     core.finalize()
-    conts = _containers(out, "contact-line")
+    conts = _load_containers(out, "contact-line")
     assert len(conts) == 2, [c["containerKey"] for c in conts]  # one per body
     assert all(c["nodeIds"] for c in conts)
     # the two bodies' coincident-but-separate curves have distinct node sets
@@ -109,14 +109,14 @@ def test_contact_edge_yields_one_container_per_body(tmp_path):
 def test_owner_independence_and_nondestructive(tmp_path):
     box = get_part_function("box")()
     fpid = vpid = epid = None
-    for _label, pd in create_polydatas_per_part(cadmodeldata(box),
+    for _label, pd in create_polydatas_per_part(build_cadmodeldata(box),
                                                  with_face_index=True):
         fd = pd.field_data
         fpid = str(fd["face_pids"][0])
         vpid = str(fd["vertex_pids"][0])
         epid = str(fd["edge_pids"][0])
 
-    def _mesh_save(owners, name):
+    def _mesh_and_save(owners, name):
         core = AppCore()
         core.set_model(box, "box")
         core.set_face_owners([(fpid, "myface")] if owners else [])
@@ -128,8 +128,8 @@ def test_owner_independence_and_nondestructive(tmp_path):
         core.finalize()
         return json.load(open(path, encoding="utf-8"))
 
-    with_o = _mesh_save(True, "with.json")
-    without_o = _mesh_save(False, "without.json")
+    with_o = _mesh_and_save(True, "with.json")
+    without_o = _mesh_and_save(False, "without.json")
 
     labels = {c["owner"] for c in with_o["meshEntityContainers"]}
     assert {"myface", "myvertex", "myedge"} <= labels
@@ -156,7 +156,7 @@ def test_foreign_step_edge_owner_exports_container(fixtures, tmp_path):
     out = str(tmp_path / "out.json")
     res = _run("mesh_step_model.py", step, cfg_path, "-o", out)
     assert res.returncode == 0, (res.stdout + res.stderr)[-1500:]
-    conts = _containers(out, "contact-line")
+    conts = _load_containers(out, "contact-line")
     assert conts and all(c["nodeIds"] for c in conts)
 
 
@@ -164,7 +164,7 @@ def test_foreign_step_edge_owner_exports_container(fixtures, tmp_path):
 
 def test_loud_on_unresolved_edge_owner(tmp_path, caplog):
     core = AppCore()
-    core.set_model(_cyl_model(), "cylblock")
+    core.set_model(_build_cyl_model(), "cylblock")
     core.set_edge_owners([("E9999", "ghost")])   # stale/unknown E#
     core.mesh({"mesh_type": "tet4", "element_size": 8.0})
     out = str(tmp_path / "out.json")
@@ -172,4 +172,4 @@ def test_loud_on_unresolved_edge_owner(tmp_path, caplog):
         core.save_mesh(out, "meshdata_json")     # build_selection_anchors warns here
     core.finalize()
     assert "ghost" in caplog.text                # loud, names the owner
-    assert _containers(out, "ghost") == []       # dropped, not crashed
+    assert _load_containers(out, "ghost") == []       # dropped, not crashed

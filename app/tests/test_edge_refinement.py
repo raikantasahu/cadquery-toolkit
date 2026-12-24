@@ -14,7 +14,7 @@ import gmsh
 import pytest
 import yaml
 
-from helpers import cadmodeldata
+from helpers import build_cadmodeldata
 from mesher import create_mesh, MeshValidationError, RefinementSpec
 from model.tessellation import find_anchor_for_pick, create_polydatas_per_part
 from models.assemblies import get_assembly_function
@@ -28,37 +28,37 @@ _CONTACT_SAMPLES = [(0.0, y, -_RADIUS) for y in (0.0, 5.0, 10.0, 15.0, 20.0)]
 _FINE, _RAD, _EL = 0.5, 2.0, 8.0
 
 
-def _model():
+def _build_model():
     return get_assembly_function("hertzian_cylinder_on_block_quarter_symmetry")()
 
 
-def _dist(a, b):
+def _compute_distance(a, b):
     return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5
 
 
-def _contact_curves():
+def _find_contact_curves():
     """gmsh curve tags whose centre of mass is the contact-line midpoint — one
     per touching body (the coincident contact lines)."""
     return [t for _d, t in gmsh.model.getEntities(1)
-            if _dist(gmsh.model.occ.getCenterOfMass(1, t), _CONTACT_COM) < 1e-3]
+            if _compute_distance(gmsh.model.occ.getCenterOfMass(1, t), _CONTACT_COM) < 1e-3]
 
 
-def _curve_node_spacings(curve_tag):
+def _compute_curve_node_spacings(curve_tag):
     """Consecutive spacings of the mesh nodes on a curve, ordered along it (the
     contact line runs in +y, so order by y — equivalent to the parametric order
     the plan describes, simpler for a straight line)."""
     _tags, coords, _ = gmsh.model.mesh.getNodes(1, curve_tag, includeBoundary=True)
     pts = sorted((tuple(coords[i:i + 3]) for i in range(0, len(coords), 3)),
                  key=lambda p: p[1])
-    return [_dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
+    return [_compute_distance(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
 
 
-def _edge_spec(scope="contact", **kw):
+def _build_edge_spec(scope="contact", **kw):
     return RefinementSpec(edge_samples=_CONTACT_SAMPLES, fine_size=_FINE,
                           radius=_RAD, scope=scope, **kw)
 
 
-def _contact_edge_pid(md):
+def _find_contact_edge_pid(md):
     """The E# of a contact-line edge (samples all on x=0, z=-R), as the CLI sees it."""
     for _label, pd in create_polydatas_per_part(md, with_face_index=True):
         for pid in (str(v) for v in pd.field_data.get("edge_pids", [])):
@@ -68,23 +68,23 @@ def _contact_edge_pid(md):
     return None
 
 
-def _meshdata_node_count(path):
+def _count_meshdata_nodes(path):
     return len(json.load(open(path, encoding="utf-8"))["nodes"])
 
 
 # ── T1 — finer mesh along the curve (keystone) ──────────────────────────────
 
 def test_edge_refinement_finer_along_curve():
-    mesher, stats = create_mesh(_model(), "tet4", _EL, refinements=[_edge_spec()])
-    curves = _contact_curves()
+    mesher, stats = create_mesh(_build_model(), "tet4", _EL, refinements=[_build_edge_spec()])
+    curves = _find_contact_curves()
     assert len(curves) == 2
-    spacings = _curve_node_spacings(curves[0])
+    spacings = _compute_curve_node_spacings(curves[0])
     n_with, mean_spacing = stats["element_count"], sum(spacings) / len(spacings)
     nodes_with = len(spacings) + 1
     mesher.finalize()
 
-    mesher0, stats0 = create_mesh(_model(), "tet4", _EL)
-    nodes_without = len(_curve_node_spacings(_contact_curves()[0])) + 1
+    mesher0, stats0 = create_mesh(_build_model(), "tet4", _EL)
+    nodes_without = len(_compute_curve_node_spacings(_find_contact_curves()[0])) + 1
     n_without = stats0["element_count"]
     mesher0.finalize()
 
@@ -96,11 +96,11 @@ def test_edge_refinement_finer_along_curve():
 # ── T2 — contact scope refines both bodies ──────────────────────────────────
 
 def test_contact_scope_refines_both_bodies():
-    mesher, _ = create_mesh(_model(), "tet4", _EL, refinements=[_edge_spec()])
-    curves = _contact_curves()
+    mesher, _ = create_mesh(_build_model(), "tet4", _EL, refinements=[_build_edge_spec()])
+    curves = _find_contact_curves()
     assert len(curves) == 2
     for c in curves:
-        sp = _curve_node_spacings(c)
+        sp = _compute_curve_node_spacings(c)
         assert len(sp) > 20                          # finely subdivided
         assert sum(sp) / len(sp) <= 2.0 * _FINE      # ~fine_size along the line
     mesher.finalize()
@@ -109,9 +109,9 @@ def test_contact_scope_refines_both_bodies():
 # ── T3 — local scope refines one body only ──────────────────────────────────
 
 def test_local_scope_refines_one_body():
-    mesher, _ = create_mesh(_model(), "tet4", _EL,
-                            refinements=[_edge_spec(scope="local", part_index=0)])
-    counts = [len(_curve_node_spacings(c)) + 1 for c in _contact_curves()]
+    mesher, _ = create_mesh(_build_model(), "tet4", _EL,
+                            refinements=[_build_edge_spec(scope="local", part_index=0)])
+    counts = [len(_compute_curve_node_spacings(c)) + 1 for c in _find_contact_curves()]
     mesher.finalize()
     assert len(counts) == 2
     # exactly one body's contact curve is refined; the other stays coarse
@@ -122,9 +122,9 @@ def test_local_scope_refines_one_body():
 # ── T4 — composes with relativeSagTolerance ─────────────────────────────────
 
 def test_edge_refinement_composes_with_sag():
-    mesher, _ = create_mesh(_model(), "tet4", _EL,
-                            relative_sag_tolerance=0.05, refinements=[_edge_spec()])
-    sp = _curve_node_spacings(_contact_curves()[0])
+    mesher, _ = create_mesh(_build_model(), "tet4", _EL,
+                            relative_sag_tolerance=0.05, refinements=[_build_edge_spec()])
+    sp = _compute_curve_node_spacings(_find_contact_curves()[0])
     mesher.finalize()
     assert sum(sp) / len(sp) <= 2.0 * _FINE          # edge band still fine
 
@@ -132,7 +132,7 @@ def test_edge_refinement_composes_with_sag():
 # ── T5 — registry CLI: refine by edgePid ────────────────────────────────────
 
 def test_registry_cli_edge_refinement(tmp_path):
-    epid = _contact_edge_pid(cadmodeldata(_model()))
+    epid = _find_contact_edge_pid(build_cadmodeldata(_build_model()))
     assert epid
 
     def run(refine, name):
@@ -150,7 +150,7 @@ def test_registry_cli_edge_refinement(tmp_path):
              "--kind", "assembly", "-c", cfg_path, "-o", out],
             cwd=APP_DIR, capture_output=True, encoding="utf-8")
         assert res.returncode == 0, (res.stdout + res.stderr)[-1500:]
-        return _meshdata_node_count(out)
+        return _count_meshdata_nodes(out)
 
     assert run(True, "ref") > 1.2 * run(False, "plain")   # edgePid densified it
 
@@ -175,7 +175,7 @@ def test_foreign_step_edge_refinement(fixtures, tmp_path):
             [sys.executable, "mesh_step_model.py", step, cfg_path, "-o", out],
             cwd=APP_DIR, capture_output=True, encoding="utf-8")
         assert res.returncode == 0, (res.stdout + res.stderr)[-1500:]
-        return _meshdata_node_count(out)
+        return _count_meshdata_nodes(out)
 
     assert run(True, "ref") > 1.2 * run(False, "plain")
 
@@ -187,4 +187,4 @@ def test_unresolvable_edge_refinement_aborts():
     spec = RefinementSpec(edge_samples=far, fine_size=_FINE, radius=_RAD,
                           scope="contact")
     with pytest.raises(MeshValidationError):
-        create_mesh(_model(), "tet4", _EL, refinements=[spec])
+        create_mesh(_build_model(), "tet4", _EL, refinements=[spec])

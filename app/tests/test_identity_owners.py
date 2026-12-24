@@ -20,13 +20,13 @@ NIST_AP203 = os.path.join(os.path.dirname(__file__), "models",
                           "AP203 with PMI", "nist_ctc_01_asme1_ap203.stp")
 
 
-def _bracket():
+def _build_bracket():
     return cq.Workplane().box(10, 4, 2).faces(">Z").workplane().hole(2)
 
 
-def _twice():
+def _build_twice_assembly():
     # One bracket object in two places: the two instances share their TShapes.
-    bracket = _bracket()
+    bracket = _build_bracket()
     asm = cq.Assembly(name="twice")
     asm.add(bracket, name="a")
     asm.add(bracket, name="b", loc=cq.Location((20, 0, 0), (0, 0, 1), 90))
@@ -56,7 +56,7 @@ class _Session:
         gmsh.finalize()
 
 
-def _all_ids(part, path):
+def _build_id_owners(part, path):
     ids = ([f"V{i}" for i in range(len(part.VertexList))]
            + [f"E{i}" for i in range(len(part.EdgeList))]
            + [f"F{i}" for i in range(len(part.FaceList))])
@@ -64,21 +64,21 @@ def _all_ids(part, path):
 
 
 def test_every_converter_id_of_a_part_maps_to_its_own_entity():
-    model = _bracket()
+    model = _build_bracket()
     part = convert_part_to_modeldata(model, name="m")
     with _Session(model) as s:
-        owners = _all_ids(part, ())
+        owners = _build_id_owners(part, ())
         result = s.map(owners)
         counts = [len(gmsh.model.getEntities(d)) for d in range(3)]
     assert len(result) == len(owners) == sum(counts)
 
 
 def test_an_assembly_with_one_part_twice_maps_each_instance():
-    model = _twice()
+    model = _build_twice_assembly()
     md = convert_assembly_to_modeldata(model)
     owners = [IdentityOwner(f"Part {i}", (i,)) for i in range(3)]
     for i, comp in enumerate(md.ChildComponents):
-        owners += _all_ids(comp.ChildModelData, (i,))
+        owners += _build_id_owners(comp.ChildModelData, (i,))
     with _Session(model) as s:
         result = s.map(owners)
         volumes = {result[(3, t)] for _, t in gmsh.model.getEntities(3)}
@@ -108,15 +108,15 @@ def test_vertices_of_a_model_with_pmi_wires_map_to_their_own_points():
     assert len({t for d, t in result if d == 0}) == 433
 
 
-def _sheet():
+def _build_sheet():
     return cq.Workplane().rect(4, 4).extrude(1).faces(">Z").val()
 
 
-def _box():
+def _build_box():
     return cq.Workplane().box(2, 2, 2).translate((10, 0, 0))
 
 
-def _wire():
+def _build_wire():
     return cq.Workplane().polyline([(0, 0, 5), (3, 0, 5), (3, 3, 5)]).val()
 
 
@@ -125,7 +125,7 @@ def _wire():
 ], ids=lambda p: "-".join(p))
 def test_free_shapes_before_a_solid_keep_the_map(parts):
     # Gmsh numbers solids before free faces, edges and vertices.
-    make = {"sheet": _sheet, "box": _box, "wire": _wire}
+    make = {"sheet": _build_sheet, "box": _build_box, "wire": _build_wire}
     asm = cq.Assembly(name="m")
     for i, name in enumerate(parts):
         shape = make[name]()
@@ -154,13 +154,13 @@ def test_a_part_of_two_touching_boxes_keeps_all_its_edges():
 
 
 def test_a_workplane_with_two_shapes_numbers_both():
-    wp = cq.Workplane().newObject([_box().val(), _box().translate((0, 9, 0)).val()])
+    wp = cq.Workplane().newObject([_build_box().val(), _build_box().translate((0, 9, 0)).val()])
     part = convert_part_to_modeldata(wp, name="m")
     assert len(part.FaceList) == 12
 
 
 def test_a_gmsh_numbering_that_differs_stops_the_run():
-    model = _twice()
+    model = _build_twice_assembly()
     leaves = list_model_leaves(model)
     with _Session(model, gmsh_leaves=list(reversed(leaves))) as s:
         with pytest.raises(IdentityOwnerError, match="not the same entity"):
@@ -168,7 +168,7 @@ def test_a_gmsh_numbering_that_differs_stops_the_run():
 
 
 def test_two_owners_on_one_entity_stop_the_run():
-    with _Session(_twice()) as s:
+    with _Session(_build_twice_assembly()) as s:
         with pytest.raises(IdentityOwnerError, match="two owners"):
             s.map([IdentityOwner("Face 1", (0,), "F0"),
                    IdentityOwner("Face 2", (0,), "F0")])
@@ -180,14 +180,14 @@ def test_two_owners_on_one_entity_stop_the_run():
     (IdentityOwner("Face 9", (0,), "X1"), "V, E, F or S"),
 ])
 def test_an_unknown_part_or_id_stops_the_run(owner, message):
-    with _Session(_twice()) as s:
+    with _Session(_build_twice_assembly()) as s:
         with pytest.raises(IdentityOwnerError, match=message):
             s.map([owner])
 
 
 def test_the_mesher_writes_identity_owners(tmp_path):
     from mesher.gmsh_mesher import create_mesh
-    model = _twice()
+    model = _build_twice_assembly()
     mesher, _ = create_mesh(model, "tet4", 2.0)
     try:
         out = tmp_path / "m.json"
@@ -202,7 +202,7 @@ def test_the_mesher_writes_identity_owners(tmp_path):
     assert '"Face 7"' in text
 
 
-@pytest.mark.parametrize("make", [_bracket, _twice, lambda: step_importer.read(NIST_AP203)],
+@pytest.mark.parametrize("make", [_build_bracket, _build_twice_assembly, lambda: step_importer.read(NIST_AP203)],
                          ids=["bracket", "twice", "nist-ap203"])
 def test_each_converter_id_is_the_mesher_entity_with_that_index(make):
     # The premise of identity owners: converter V{i}/E{i}/F{i} is entry i + 1
@@ -246,7 +246,7 @@ def test_each_converter_id_is_the_mesher_entity_with_that_index(make):
 
 def test_an_instance_with_its_own_shape_and_children_still_meshes():
     from mesher.gmsh_mesher import create_mesh
-    asm = cq.Assembly(_bracket(), name="root").add(_box(), name="box")
+    asm = cq.Assembly(_build_bracket(), name="root").add(_build_box(), name="box")
     mesher, stats = create_mesh(asm, "tet4", 2.0)
     try:
         # The root's own shape is leaf (); the child's owners still map.

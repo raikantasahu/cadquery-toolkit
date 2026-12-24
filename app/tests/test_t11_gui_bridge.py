@@ -6,14 +6,14 @@ toolkit-free core of the GUI adapter (gui.main_window is then a thin caller).
 """
 import gmsh
 
-from helpers import cadmodeldata, dist, gmsh_session
+from helpers import build_cadmodeldata, compute_distance, open_gmsh_session
 from mesher.resolver import GeometricResolver
 from model.tessellation import find_anchor_for_pick
 
 
 def test_picked_face_and_vertex_anchors_resolve(fixtures):
     model = fixtures["hertz"]["model"]
-    md = cadmodeldata(model)
+    md = build_cadmodeldata(model)
     # picker PIDs are global F#/V# in CAD-traversal order
     from model.tessellation import create_polydatas_per_part
     face_pids, vtx_pids = [], []
@@ -22,7 +22,7 @@ def test_picked_face_and_vertex_anchors_resolve(fixtures):
         face_pids += [str(v) for v in fd.get("face_pids", [])]
         vtx_pids += [str(v) for v in fd.get("vertex_pids", [])]
 
-    with gmsh_session(fixtures["hertz"]["step"]):
+    with open_gmsh_session(fixtures["hertz"]["step"]):
         r = GeometricResolver()
 
         # every picked face's anchor resolves to the geometrically-nearest face.
@@ -34,7 +34,7 @@ def test_picked_face_and_vertex_anchors_resolve(fixtures):
             assert a and a["kind"] == "face"
             tags = r.resolve_face(a["centroid"], area=a["area"],
                                   facet_samples=a.get("facet_samples"))
-            nearest = min(coms2, key=lambda t: dist(coms2[t], a["centroid"]))
+            nearest = min(coms2, key=lambda t: compute_distance(coms2[t], a["centroid"]))
             assert nearest in tags, pid
 
         # every picked vertex's anchor resolves to a vertex at that coordinate,
@@ -45,4 +45,4 @@ def test_picked_face_and_vertex_anchors_resolve(fixtures):
             tags = r.resolve_vertex(
                 a["at"], volume=gmsh.model.getEntities(3)[a["part"]][1])
             coms = {e["tag"]: e["com"] for e in r._index[0]}
-            assert tags and all(dist(coms[t], a["at"]) < 1e-6 for t in tags), pid
+            assert tags and all(compute_distance(coms[t], a["at"]) < 1e-6 for t in tags), pid

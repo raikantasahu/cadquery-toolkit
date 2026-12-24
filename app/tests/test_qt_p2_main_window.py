@@ -10,7 +10,7 @@ from qt_support import boxes, fake_viewer, select_model, window  # noqa: F401
 MESH_CONFIG = {"mesh_type": "tet4", "element_size": 5.0}
 
 
-def _menu(window, title):
+def _find_menu(window, title):
     for menu in (window.model_menu, window.mesh_menu):
         if menu.title().replace("&", "") == title:
             assert menu.menuAction() in window.menuBar().actions()
@@ -18,11 +18,11 @@ def _menu(window, title):
     raise AssertionError(f"no {title} menu")
 
 
-def _texts(menu):
+def _list_texts(menu):
     return [a.text() if not a.isSeparator() else "---" for a in menu.actions()]
 
 
-def _with_mesh(window):
+def _mesh_box(window):
     """Select box on the Parts tab and mesh it through the core."""
     select_model(window.parts_builder, "box")
     assert window._sync_core_model()
@@ -39,25 +39,25 @@ def test_window_layout(window):
         "Parts", "Assemblies", "Imported STEP"]
     assert [a.text().replace("&", "") for a in window.menuBar().actions()] == [
         "Model", "Mesh"]
-    assert _texts(_menu(window, "Model")) == [
+    assert _list_texts(_find_menu(window, "Model")) == [
         "View", "Export", "---",
         "Pick Faces…", "Edit Face Selection…",
         "Pick Edges…", "Edit Edge Selection…",
         "Pick Vertices…", "Edit Vertex Selection…"]
-    assert _texts(_menu(window, "Mesh")) == [
+    assert _list_texts(_find_menu(window, "Mesh")) == [
         "Create Mesh", "View Mesh", "Save Mesh", "Show Stats"]
     assert window.status_label.text() == "Select a model type to begin"
 
 
 # ---- R2: menu enablement --------------------------------------------------------
 
-def _all_actions(window):
-    return [a for m in ("Model", "Mesh") for a in _menu(window, m).actions()
+def _list_all_actions(window):
+    return [a for m in ("Model", "Mesh") for a in _find_menu(window, m).actions()
             if not a.isSeparator()]
 
 
 def test_nothing_enabled_without_a_model(window):
-    assert [a.text() for a in _all_actions(window) if a.isEnabled()] == []
+    assert [a.text() for a in _list_all_actions(window) if a.isEnabled()] == []
 
 
 def test_model_actions_follow_the_selection(window):
@@ -71,7 +71,7 @@ def test_model_actions_follow_the_selection(window):
 
 
 def test_mesh_actions_follow_the_core_mesh(window):
-    _with_mesh(window)
+    _mesh_box(window)
     assert window.action_show_stats.isEnabled()
     window.parts_builder.param_entries["boxx"].setText("12")
     assert not window._core.has_mesh()
@@ -101,7 +101,7 @@ def _trigger_step_import(window):
     _trigger_step_import,
 ])
 def test_model_change_drops_mesh_and_selections(window, trigger):
-    _with_mesh(window)
+    _mesh_box(window)
     window._picked_faces = [("F0", "Face 1")]
     window._picked_vertices = [("V0", "Vertex 1")]
     window._picked_edges = [("E0", "Edge 1")]
@@ -170,10 +170,10 @@ def test_view_assembly_uses_the_parts_viewer(window, fake_viewer):
 def test_view_conversion_failure_is_reported(window, fake_viewer, monkeypatch):
     select_model(window.parts_builder, "box")
 
-    def broken():
+    def raise_error():
         raise RuntimeError("tessellation failed")
 
-    monkeypatch.setattr(window._core, "get_model_data", broken)
+    monkeypatch.setattr(window._core, "get_model_data", raise_error)
     window.action_view.trigger()
     assert fake_viewer.calls == []
     assert window.boxes["error"] == [
@@ -236,12 +236,12 @@ def test_show_stats_opens_the_dialog(window, monkeypatch):
     shown = []
     monkeypatch.setattr(MeshStatsDialog, "exec",
                         lambda self: shown.append(self.rows))
-    _with_mesh(window)
+    _mesh_box(window)
     window.action_show_stats.trigger()
     assert len(shown) == 1 and shown[0][0][0] == "Nodes"
 
 
 def test_closing_the_window_drops_the_mesh(window):
-    _with_mesh(window)
+    _mesh_box(window)
     window.close()
     assert not window._core.has_mesh()

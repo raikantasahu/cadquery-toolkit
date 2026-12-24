@@ -9,14 +9,14 @@ import cadquery as cq
 from converter import convert_part_to_modeldata
 
 
-def _root_model(cq_obj):
+def _build_root_model(cq_obj):
     md = convert_part_to_modeldata(cq_obj, name="m").to_dict()
     return md["models"][md.get("rootIndex", 0)]
 
 
 def test_multisolid_faces_partition_by_solid():
     # two disjoint unit boxes -> 2 solids, 12 faces, 6 per solid
-    model = _root_model(
+    model = _build_root_model(
         cq.Workplane("XY").pushPoints([(0, 0), (5, 0)]).box(1, 1, 1))
     n_faces = len(model["faceList"])
     vols = model["volumeList"]
@@ -32,7 +32,7 @@ def test_multisolid_faces_partition_by_solid():
 
 
 def test_single_solid_owns_all_its_faces():
-    model = _root_model(cq.Workplane("XY").box(2, 3, 4))
+    model = _build_root_model(cq.Workplane("XY").box(2, 3, 4))
     vols = model["volumeList"]
     assert len(vols) == 1
     assert vols[0]["faceList"] == list(range(len(model["faceList"])))

@@ -23,7 +23,7 @@ def _spy(signal):
     return seen
 
 
-def _param_labels(builder):
+def _list_param_labels(builder):
     return [w.text() for w in builder.params_widget.findChildren(QLabel)]
 
 
@@ -43,7 +43,7 @@ def test_selecting_a_model_builds_the_form(builder):
 
     assert changed == [("box",)]
     assert builder.description_label.text() == "Create a simple box"
-    assert _param_labels(builder) == [
+    assert _list_param_labels(builder) == [
         "boxx (float):", "boxy (float):", "boxz (float):"]
     assert {k: e.text() for k, e in builder.param_entries.items()} == {
         "boxx": "10", "boxy": "20", "boxz": "30"}
@@ -62,7 +62,7 @@ def test_bool_parameter_gets_a_placeholder(builder):
 def test_model_without_parameters(builder):
     select_model(builder, "loft")
     assert builder.param_entries == {}
-    assert _param_labels(builder) == ["This model requires no parameters"]
+    assert _list_param_labels(builder) == ["This model requires no parameters"]
 
 
 def test_editing_a_parameter_emits_params_changed(builder, qtbot):
@@ -113,7 +113,7 @@ def test_clear_resets_everything(builder):
     assert builder.function_combo.currentIndex() == -1
     assert builder.description_label.text() == ""
     assert builder.param_entries == {}
-    assert _param_labels(builder) == []
+    assert _list_param_labels(builder) == []
     assert builder.get_current_model() is None
     assert builder.get_current_build_params() == {}
     assert builder.view_button.isEnabled() is False

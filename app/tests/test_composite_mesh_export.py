@@ -32,7 +32,7 @@ _LISTS = ["nodes", "fragments", "boundaryEdges", "boundaryFaces",
 
 # ── F-synthetic: two parts, disjoint node sets {1..4} and {5..8} ────────────
 
-def _synthetic():
+def _build_synthetic_mesh():
     nodes = [MeshNode(i, float(i), 0.0, 0.0) for i in (1, 5, 2, 6, 3, 7, 4, 8)]
     return MeshData(
         mesh_id=1, owner="model",
@@ -50,7 +50,7 @@ def _synthetic():
     )
 
 
-def _parts():
+def _build_volume_parts():
     return [VolumePart(tag=1, owner="a", node_ids={1, 2, 3, 4}),
             VolumePart(tag=2, owner="b", node_ids={5, 6, 7, 8})]
 
@@ -58,7 +58,7 @@ def _parts():
 # ── T1 — split: partition and closure (pure) ────────────────────────────────
 
 def test_split_partitions_items_in_input_order():
-    a, b = split_by_volume(_synthetic(), _parts())
+    a, b = split_by_volume(_build_synthetic_mesh(), _build_volume_parts())
     assert [n.id for n in a.nodes] == [1, 2, 3, 4]
     assert [n.id for n in b.nodes] == [5, 6, 7, 8]
     assert [f.owner for f in a.fragments] == ["a"]
@@ -81,75 +81,75 @@ def test_split_partitions_items_in_input_order():
 # ── T2 — split: loud on a shared or missing node (R8, pure) ─────────────────
 
 def test_split_rejects_a_node_in_two_parts():
-    parts = _parts()
+    parts = _build_volume_parts()
     parts[1].node_ids.add(4)
     with pytest.raises(ValueError, match=r"node 4.*volumes 1 and 2"):
-        split_by_volume(_synthetic(), parts)
+        split_by_volume(_build_synthetic_mesh(), parts)
 
 
 def test_split_rejects_a_fragment_across_parts():
-    data = _synthetic()
+    data = _build_synthetic_mesh()
     data.fragments.append(
         MeshFragment("Tet4", "cross", [MeshElement(3, [1, 2, 3, 5])]))
     with pytest.raises(ValueError, match=r"fragment 'cross' has nodes in volumes 1, 2"):
-        split_by_volume(data, _parts())
+        split_by_volume(data, _build_volume_parts())
 
 
 def test_split_rejects_a_node_in_no_part():
-    data = _synthetic()
+    data = _build_synthetic_mesh()
     data.boundary_faces.append(BoundaryFace(9, [1, 2, 99]))
     with pytest.raises(ValueError, match="boundary face 9 has node 99, which is in no volume"):
-        split_by_volume(data, _parts())
+        split_by_volume(data, _build_volume_parts())
 
 
 def test_split_rejects_a_mesh_node_in_no_part():
-    data = _synthetic()
+    data = _build_synthetic_mesh()
     data.nodes.append(MeshNode(99, 0.0, 0.0, 0.0))
     with pytest.raises(ValueError, match="node 99 is in no volume"):
-        split_by_volume(data, _parts())
+        split_by_volume(data, _build_volume_parts())
 
 
 # ── T2b — split: loud on an empty item or an empty part (R9, pure) ──────────
 
 def test_split_rejects_an_empty_container():
-    data = _synthetic()
+    data = _build_synthetic_mesh()
     data.containers.append(EntityContainer("Face 9", 9, []))
     with pytest.raises(ValueError, match="container 'Face 9'.*no nodes"):
-        split_by_volume(data, _parts())
+        split_by_volume(data, _build_volume_parts())
 
 
 def test_split_rejects_an_empty_boundary_face():
-    data = _synthetic()
+    data = _build_synthetic_mesh()
     data.boundary_faces.append(BoundaryFace(9, []))
     with pytest.raises(ValueError, match="boundary face 9.*no nodes"):
-        split_by_volume(data, _parts())
+        split_by_volume(data, _build_volume_parts())
 
 
 def test_split_rejects_a_part_with_no_nodes():
-    parts = _parts() + [VolumePart(tag=3, owner="c", node_ids=set())]
+    parts = _build_volume_parts() + [VolumePart(tag=3, owner="c", node_ids=set())]
     with pytest.raises(ValueError, match=r"volume 3 \('c'\).*no nodes"):
-        split_by_volume(_synthetic(), parts)
+        split_by_volume(_build_synthetic_mesh(), parts)
 
 
 def test_split_rejects_a_part_with_no_fragments():
-    data = _synthetic()
+    data = _build_synthetic_mesh()
     data.fragments = data.fragments[:1]
     with pytest.raises(ValueError, match=r"volume 2 \('b'\).*no fragments"):
-        split_by_volume(data, _parts())
+        split_by_volume(data, _build_volume_parts())
 
 
 def test_split_rejects_two_parts_with_the_same_owner():
-    parts = _parts()
+    parts = _build_volume_parts()
     parts[1].owner = "a"
     with pytest.raises(ValueError, match=r"volumes 1 and 2.*same owner 'a'"):
-        split_by_volume(_synthetic(), parts)
+        split_by_volume(_build_synthetic_mesh(), parts)
 
 
 # ── T3 — split: owners and global ids (R6, pure; ids are made local later) ────────────────────────
 
 def test_split_keeps_owners_and_global_ids():
-    data = _synthetic()
-    children = split_by_volume(data, _parts())
+    data = _build_synthetic_mesh()
+    children = split_by_volume(data, _build_volume_parts())
     assert [c.owner for c in children] == ["a", "b"]
     assert all(c.mesh_id == 0 for c in children)
     assert sorted(n.id for c in children for n in c.nodes) == sorted(
@@ -287,7 +287,7 @@ numEdges="1" numFaces="1" nodeIds="1 2 3" edgeIds="2" faceIds="1" />
 
 
 def test_single_xml_output_unchanged(tmp_path, monkeypatch):
-    data = _synthetic()
+    data = _build_synthetic_mesh()
     monkeypatch.setattr(meshdata_xml_exporter, "collect", lambda **kw: data)
     out = tmp_path / "single.xml"
     meshdata_xml_exporter.save_as_meshdata_xml(str(out))
@@ -309,19 +309,19 @@ def _save_both(core, tmp_path):
     return _load(single), _load(comp)
 
 
-def _canon(item):
+def _format_canonical_json(item):
     return json.dumps(item, sort_keys=True)
 
 
-def _leaves(comp):
+def _list_leaves(comp):
     """The leaf meshes of a composite dict, in depth-first order."""
     out = []
     for child in comp["children"]:
-        out += _leaves(child) if "children" in child else [child]
+        out += _list_leaves(child) if "children" in child else [child]
     return out
 
 
-def _by_position(mesh):
+def _convert_ids_to_positions(mesh):
     """``{list key: [canonical item]}`` with every id replaced by positions.
 
     A leaf has local ids and the single mesh has global ids, so the oracle
@@ -333,14 +333,14 @@ def _by_position(mesh):
     edges = {e["id"]: [loc[n] for n in e["nodes"]] for e in mesh["boundaryEdges"]}
     faces = {f["id"]: [loc[n] for n in f["nodes"]] for f in mesh["boundaryFaces"]}
     return {
-        "nodes": [_canon(n["location"]) for n in mesh["nodes"]],
-        "fragments": [_canon({
+        "nodes": [_format_canonical_json(n["location"]) for n in mesh["nodes"]],
+        "fragments": [_format_canonical_json({
             "elementType": f["elementType"], "owner": f["owner"],
             "elements": [[loc[n] for n in e["nodes"]] for e in f["elements"]]})
             for f in mesh["fragments"]],
-        "boundaryEdges": [_canon(v) for v in edges.values()],
-        "boundaryFaces": [_canon(v) for v in faces.values()],
-        "meshEntityContainers": [_canon({
+        "boundaryEdges": [_format_canonical_json(v) for v in edges.values()],
+        "boundaryFaces": [_format_canonical_json(v) for v in faces.values()],
+        "meshEntityContainers": [_format_canonical_json({
             "owner": c["owner"], "containerKey": c["containerKey"],
             "nodes": sorted(loc[n] for n in c["nodeIds"]),
             "edges": [edges[e] for e in c.get("edgeIds", [])],
@@ -357,8 +357,8 @@ def _assert_partition(single, comp):
     contact have distinct nodes at the same position, so a position may occur
     twice in both lists.
     """
-    ref = _by_position(single)
-    leaves = [_by_position(leaf) for leaf in _leaves(comp)]
+    ref = _convert_ids_to_positions(single)
+    leaves = [_convert_ids_to_positions(leaf) for leaf in _list_leaves(comp)]
     for key in _LISTS:
         union = [x for leaf in leaves for x in leaf[key]]
         assert sorted(union) == sorted(ref[key]), key
@@ -366,16 +366,16 @@ def _assert_partition(single, comp):
 
 def _assert_local_ids(leaf):
     """Nodes, elements, boundary edges and faces are numbered 1..n."""
-    def _ids(items):
+    def _list_ids(items):
         return [x["id"] for x in items]
-    assert _ids(leaf["nodes"]) == list(range(1, len(leaf["nodes"]) + 1))
+    assert _list_ids(leaf["nodes"]) == list(range(1, len(leaf["nodes"]) + 1))
     elems = [e for f in leaf["fragments"] for e in f["elements"]]
-    assert _ids(elems) == list(range(1, len(elems) + 1))
+    assert _list_ids(elems) == list(range(1, len(elems) + 1))
     for key in ("boundaryEdges", "boundaryFaces"):
-        assert _ids(leaf[key]) == list(range(1, len(leaf[key]) + 1)), key
+        assert _list_ids(leaf[key]) == list(range(1, len(leaf[key]) + 1)), key
     for c in leaf["meshEntityContainers"]:
-        assert set(c.get("edgeIds", [])) <= set(_ids(leaf["boundaryEdges"]))
-        assert set(c.get("faceIds", [])) <= set(_ids(leaf["boundaryFaces"]))
+        assert set(c.get("edgeIds", [])) <= set(_list_ids(leaf["boundaryEdges"]))
+        assert set(c.get("faceIds", [])) <= set(_list_ids(leaf["boundaryFaces"]))
 
 
 def _assert_closure(child):
@@ -396,7 +396,7 @@ def _assert_children_match_gmsh_volumes(comp):
     core.finalize()).
     """
     vols = gmsh.model.getEntities(3)
-    leaves = _leaves(comp)
+    leaves = _list_leaves(comp)
     assert len(vols) == len(leaves)
     for i, leaf in enumerate(leaves):
         _tags, coords, _ = gmsh.model.mesh.getNodes(3, vols[i][1],
@@ -411,7 +411,7 @@ def _check_composite(single, comp):
     assert comp["schema"] == "rsa.composite_mesh"
     assert comp["version"] == 1
     assert comp["id"] == 1
-    for child in _leaves(comp):
+    for child in _list_leaves(comp):
         assert list(child) == _LEAF_KEYS
         assert child["schema"] == "rsa.mesh"
         _assert_closure(child)
@@ -420,7 +420,7 @@ def _check_composite(single, comp):
     _assert_children_match_gmsh_volumes(comp)
 
 
-def _pids(md, field, part):
+def _get_pids(md, field, part):
     """PIDs of ``field`` (face_pids / vertex_pids / edge_pids) on ``part``."""
     for label, pd in create_polydatas_per_part(md, with_face_index=True):
         if str(label) == part:
@@ -429,13 +429,13 @@ def _pids(md, field, part):
 
 
 def _pick(md, field, part, pred):
-    hits = [pid for pid in _pids(md, field, part)
+    hits = [pid for pid in _get_pids(md, field, part)
             if pred(find_anchor_for_pick(md, pid))]
     assert len(hits) == 1, (part, field, hits)
     return hits[0]
 
 
-def _near(a, b):
+def _is_near(a, b):
     return abs(a - b) < 1e-6
 
 
@@ -463,12 +463,12 @@ def test_composite_twocubes_owned_entities(fixtures, tmp_path):
     core.set_model(fixtures["twocubes"]["model"], "twocubes")
     md = core.get_model_data()
     contact = [_pick(md, "edge_pids", part, lambda a: all(
-        _near(x, 1.0) and _near(z, 0.0) for (x, _y, z) in a["samples"]))
+        _is_near(x, 1.0) and _is_near(z, 0.0) for (x, _y, z) in a["samples"]))
         for part in ("c1", "c2")]
     face = _pick(md, "face_pids", "c1",
-                 lambda a: a and _near(a["centroid"][0], 0.0))
+                 lambda a: a and _is_near(a["centroid"][0], 0.0))
     vertex = _pick(md, "vertex_pids", "c1",
-                   lambda a: all(_near(c, 0.0) for c in a["at"]))
+                   lambda a: all(_is_near(c, 0.0) for c in a["at"]))
     core.set_edge_owners([(contact[0], "contact-line")])
     core.set_face_owners([(face, "face-x0")])
     core.set_vertex_owners([(vertex, "vertex-origin")])
@@ -489,7 +489,7 @@ def test_composite_twocubes_owned_entities(fixtures, tmp_path):
         assert len(conts) == 1
         loc = {n["id"]: n["location"] for n in child["nodes"]}
         assert set(conts[0]["nodeIds"]) <= set(loc)
-        assert all(_near(loc[n][0], 1.0) and _near(loc[n][2], 0.0)
+        assert all(_is_near(loc[n][0], 1.0) and _is_near(loc[n][2], 0.0)
                    for n in conts[0]["nodeIds"])
     for label in ("face-x0", "vertex-origin"):
         assert [c["owner"] for c in c1["meshEntityContainers"]].count(label) == 1
@@ -647,7 +647,7 @@ def test_step_cli_one_part_explicit_composite_writes_one_leaf(tmp_path):
             assert [c["id"] for c in comp["children"]] == [2]
             assert list(comp["children"][0]) == _LEAF_KEYS
         else:
-            root, children = _xml_children(out)
+            root, children = _load_xml_children(out)
             assert root.get("schema") == "rsa.composite_mesh"
             assert [c.get("schema") for c in children] == ["rsa.mesh"]
 
@@ -660,7 +660,7 @@ def test_step_cli_rejects_a_non_bool_composite(fixtures, tmp_path):
     assert not out.exists()
 
 
-def _xml_children(path):
+def _load_xml_children(path):
     import xml.etree.ElementTree as ET
     root = ET.parse(path).getroot()
     return root, root.findall("Mesh")
@@ -673,7 +673,7 @@ def test_step_cli_writes_composite_xml(fixtures, tmp_path):
     res, out_xml = _run_step_cli(fixtures["hertz"]["step"], tmp_path,
                                  {"format": "xml"}, "out.xml")
     assert res.returncode == 0, res.stderr[-800:]
-    root, children = _xml_children(out_xml)
+    root, children = _load_xml_children(out_xml)
     assert root.get("schema") == "rsa.composite_mesh"
     assert (root.get("version"), root.get("id")) == ("1", "1")
     assert root.find("Nodes") is None
@@ -694,7 +694,7 @@ def test_step_cli_composite_false_writes_single_xml(fixtures, tmp_path):
                              {"format": "xml", "composite": False},
                              "out.xml")
     assert res.returncode == 0, res.stderr[-800:]
-    root, children = _xml_children(out)
+    root, children = _load_xml_children(out)
     assert root.get("schema") == "rsa.mesh"
     assert children == [] and root.find("Nodes") is not None
 
@@ -712,7 +712,7 @@ def test_step_cli_xml_extension_overrides_to_composite_xml(fixtures, tmp_path):
     res, out = _run_step_cli(fixtures["hertz"]["step"], tmp_path,
                              {"format": "json"}, "out.xml")
     assert res.returncode == 0, res.stderr[-800:]
-    root, children = _xml_children(out)
+    root, children = _load_xml_children(out)
     assert root.get("schema") == "rsa.composite_mesh"
     assert len(children) == 2
 

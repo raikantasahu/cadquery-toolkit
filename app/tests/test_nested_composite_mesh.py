@@ -19,13 +19,13 @@ from mesher.instance_tree import (
 )
 from test_composite_mesh_export import (
     _LEAF_KEYS, _ROOT_KEYS, _assert_closure, _assert_local_ids,
-    _assert_partition, _leaves, _load, _run_step_cli,
+    _assert_partition, _list_leaves, _load, _run_step_cli,
 )
 
 
 # ── Fixtures ────────────────────────────────────────────────────────────────
 
-def _nested():
+def _build_nested_assembly():
     """N-nested: top -> plates/{plate_a, plate_b} (one box used twice) + pin."""
     plate = cq.Workplane().box(40, 20, 2)
     sub = cq.Assembly(name="plates", loc=cq.Location((0, 0, 10)))
@@ -38,7 +38,7 @@ def _nested():
     return top
 
 
-def _concentric():
+def _build_concentric_assembly():
     """N-concentric: a sleeve and a rod with the same centre of mass."""
     sleeve = cq.Workplane().cylinder(30, 5).cut(cq.Workplane().cylinder(30, 3))
     joint = cq.Assembly(name="joint")
@@ -51,23 +51,23 @@ def _concentric():
     return top
 
 
-def _shape(tree):
+def _get_tree_shape(tree):
     """``(name, [child shapes])`` of an instance tree, for comparison."""
-    return (tree.name, [_shape(ch) for ch in tree.children])
+    return (tree.name, [_get_tree_shape(ch) for ch in tree.children])
 
 
 # ── T1 — instance tree (no Gmsh) ────────────────────────────────────────────
 
 def test_tree_has_the_assembly_structure():
-    tree = build_instance_tree(_nested())
-    assert _shape(tree) == ("top", [
+    tree = build_instance_tree(_build_nested_assembly())
+    assert _get_tree_shape(tree) == ("top", [
         ("plates", [("plate_a", []), ("plate_b", [])]), ("pin", [])])
     assert [leaf.path for leaf in leaves(tree)] == [
         "top/plates/plate_a", "top/plates/plate_b", "top/pin"]
 
 
 def test_tree_leaf_centres_are_in_the_world_frame():
-    a, b, pin = leaves(build_instance_tree(_nested()))
+    a, b, pin = leaves(build_instance_tree(_build_nested_assembly()))
     assert a.center == pytest.approx((0, 0, 11))
     assert b.center == pytest.approx((60, 0, 11))
     assert pin.center == pytest.approx((30, 30, 5))
@@ -104,12 +104,12 @@ def test_tree_rejects_an_empty_instance():
 def test_tree_of_a_lone_shape_has_one_leaf():
     tree = build_instance_tree(cq.Assembly(cq.Workplane().box(1, 1, 1),
                                            name="solo"))
-    assert _shape(tree) == ("solo", [("solo", [])])
+    assert _get_tree_shape(tree) == ("solo", [("solo", [])])
 
 
 # ── T2 — local ids (pure) ───────────────────────────────────────────────────
 
-def _global_leaf():
+def _build_global_leaf():
     return MeshData(
         mesh_id=0, owner="b",
         nodes=[MeshNode(i, float(i), 0.0, 0.0) for i in (7, 5, 8, 6)],
@@ -124,7 +124,7 @@ def _global_leaf():
 
 
 def test_localize_ids_numbers_from_one_in_list_order():
-    leaf = localize_ids(_global_leaf())
+    leaf = localize_ids(_build_global_leaf())
     # node map: 7->1, 5->2, 8->3, 6->4
     assert [(n.id, n.x) for n in leaf.nodes] == [
         (1, 7.0), (2, 5.0), (3, 8.0), (4, 6.0)]
@@ -139,7 +139,7 @@ def test_localize_ids_numbers_from_one_in_list_order():
 
 
 def test_localize_ids_rejects_a_reference_outside_the_leaf():
-    leaf = _global_leaf()
+    leaf = _build_global_leaf()
     leaf.boundary_faces.append(BoundaryFace(21, [5, 6, 99]))
     with pytest.raises(ValueError, match=r"boundary face 21 in part 'b' "
                                          r"refers to node 99"):
@@ -148,17 +148,17 @@ def test_localize_ids_rejects_a_reference_outside_the_leaf():
 
 # ── T3 — volume map ─────────────────────────────────────────────────────────
 
-def _meshed(model, name, size):
+def _build_meshed_core(model, name, size):
     core = AppCore()
     core.set_model(model, name)
     core.mesh({"mesh_type": "tet4", "element_size": size})
     return core
 
 
-@pytest.mark.parametrize("model, size", [(_nested, 5.0), (_concentric, 2.0)])
+@pytest.mark.parametrize("model, size", [(_build_nested_assembly, 5.0), (_build_concentric_assembly, 2.0)])
 def test_match_volumes_maps_each_leaf(model, size):
     asm = model()
-    core = _meshed(asm, "m", size)
+    core = _build_meshed_core(asm, "m", size)
     try:
         tree = build_instance_tree(asm)
         match_volumes(tree)
@@ -168,8 +168,8 @@ def test_match_volumes_maps_each_leaf(model, size):
 
 
 def test_match_volumes_rejects_a_swapped_pair():
-    asm = _nested()
-    core = _meshed(asm, "m", 5.0)
+    asm = _build_nested_assembly()
+    core = _build_meshed_core(asm, "m", 5.0)
     try:
         tree = build_instance_tree(asm)
         tree.children.reverse()           # pin first: the order is wrong
@@ -181,8 +181,8 @@ def test_match_volumes_rejects_a_swapped_pair():
 
 
 def test_match_volumes_rejects_a_count_mismatch():
-    asm = _nested()
-    core = _meshed(asm, "m", 5.0)
+    asm = _build_nested_assembly()
+    core = _build_meshed_core(asm, "m", 5.0)
     try:
         tree = build_instance_tree(asm)
         tree.children.append(InstanceNode(name="extra", path="top/extra",
@@ -196,20 +196,20 @@ def test_match_volumes_rejects_a_count_mismatch():
 
 # ── T4 — nested composite end to end (STEP CLI, JSON and XML) ───────────────
 
-def _xml_tree(el):
+def _convert_xml_to_tree(el):
     """``(schema, owner, id, [children])`` of an XML composite element."""
     return (el.get("schema"), el.get("owner"), int(el.get("id")),
-            [_xml_tree(ch) for ch in el.findall("Mesh")])
+            [_convert_xml_to_tree(ch) for ch in el.findall("Mesh")])
 
 
-def _json_tree(d):
+def _convert_json_to_tree(d):
     return (d["schema"], d["owner"], d["id"],
-            [_json_tree(ch) for ch in d.get("children", [])])
+            [_convert_json_to_tree(ch) for ch in d.get("children", [])])
 
 
 def test_step_cli_writes_the_nested_tree(tmp_path):
     step = tmp_path / "nested.step"
-    step_export(_nested(), str(step))
+    step_export(_build_nested_assembly(), str(step))
     res, out = _run_step_cli(step, tmp_path, {"format": "json"})
     assert res.returncode == 0, res.stderr[-800:]
     res, single_out = _run_step_cli(step, tmp_path,
@@ -221,21 +221,21 @@ def test_step_cli_writes_the_nested_tree(tmp_path):
 
     comp = _load(out)
     assert list(comp) == _ROOT_KEYS
-    assert _json_tree(comp) == (
+    assert _convert_json_to_tree(comp) == (
         "rsa.composite_mesh", "nested", 1, [
             ("rsa.composite_mesh", "plates", 2, [
                 ("rsa.mesh", "part_1", 3, []),
                 ("rsa.mesh", "part_2", 4, [])]),
             ("rsa.mesh", "part_3", 5, [])])
     assert list(comp["children"][0]) == _ROOT_KEYS     # no own items (R8)
-    for leaf in _leaves(comp):
+    for leaf in _list_leaves(comp):
         assert list(leaf) == _LEAF_KEYS
         _assert_closure(leaf)
         _assert_local_ids(leaf)
     _assert_partition(_load(single_out), comp)
 
     root = ET.parse(xml_out).getroot()
-    assert _xml_tree(root) == _json_tree(comp)
+    assert _convert_xml_to_tree(root) == _convert_json_to_tree(comp)
     assert root.find("Mesh").find("Nodes") is None      # no own items (R8)
 
 
@@ -244,7 +244,7 @@ def test_step_cli_writes_the_nested_tree(tmp_path):
 def test_workplane_gives_a_flat_composite(tmp_path):
     two = cq.Workplane().box(1, 1, 1).union(
         cq.Workplane().box(1, 1, 1).translate((5, 0, 0)))
-    core = _meshed(two, "twins", 0.5)
+    core = _build_meshed_core(two, "twins", 0.5)
     try:
         out = tmp_path / "comp.json"
         core.save_mesh(str(out), "meshdata_json_composite")

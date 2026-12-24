@@ -13,7 +13,7 @@ from mesh_parts import list_mesh_part_labels, split_grid_by_part
 from mesher import create_mesh
 
 
-def _mesh_grid(model, part_labels=None):
+def _build_mesh_grid(model, part_labels=None):
     mesher, _ = create_mesh(model, "tet4", 5.0)
     try:
         return mesher.get_pyvista_mesh(part_labels=part_labels)
@@ -23,7 +23,7 @@ def _mesh_grid(model, part_labels=None):
 
 def test_gating_assembly_splits_per_part(fixtures):
     """T1: an assembly (>1 part) → split with one entry per part, labels aligned."""
-    grid = _mesh_grid(fixtures["bolted"]["model"])
+    grid = _build_mesh_grid(fixtures["bolted"]["model"])
     labels = list_mesh_part_labels(grid)
     assert len(labels) == 3
     parts = split_grid_by_part(grid)
@@ -34,7 +34,7 @@ def test_gating_assembly_splits_per_part(fixtures):
 def test_gating_single_part_no_control():
     """T1: a single part → one piece (the whole grid); the viewer shows no
     control (gate is len(parts) > 1)."""
-    grid = _mesh_grid(cq.Workplane("XY").box(10, 20, 30))
+    grid = _build_mesh_grid(cq.Workplane("XY").box(10, 20, 30))
     assert len(list_mesh_part_labels(grid)) == 1
     parts = split_grid_by_part(grid)
     assert len(parts) == 1
@@ -44,7 +44,7 @@ def test_gating_single_part_no_control():
 def test_split_reconstitutes_whole_grid(fixtures):
     """T2 (union half): the per-part sub-grids partition the whole grid — their
     cell counts sum to the full grid and every part owns at least one cell."""
-    grid = _mesh_grid(fixtures["bolted"]["model"])
+    grid = _build_mesh_grid(fixtures["bolted"]["model"])
     parts = split_grid_by_part(grid)
     counts = [sub.n_cells for _lbl, sub in parts]
     assert sum(counts) == grid.n_cells

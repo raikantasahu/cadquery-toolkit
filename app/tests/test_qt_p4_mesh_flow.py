@@ -188,7 +188,7 @@ def test_ask_mesh_settings_maps_the_result(monkeypatch, result, action):
 
 # ---- Create Mesh ----------------------------------------------------------------
 
-def _settings(action='ok', mesh_type='tet4', element_size=5.0, rows=()):
+def _build_settings(action='ok', mesh_type='tet4', element_size=5.0, rows=()):
     return build_mesh_settings_values(
         action=action, mesh_type=mesh_type, element_size=element_size,
         sag_enabled=False, sag_value=0.01, extrude_checked=False, num_layers=1,
@@ -211,7 +211,7 @@ class ScriptedSettings:
 
 
 def test_create_mesh(window, monkeypatch):
-    settings = _settings()
+    settings = _build_settings()
     monkeypatch.setattr(main_window, "ask_mesh_settings",
                         ScriptedSettings(settings))
     select_model(window.parts_builder, "box")
@@ -227,7 +227,7 @@ def test_create_mesh(window, monkeypatch):
 
 
 def test_settings_persist_for_the_same_model(window, monkeypatch):
-    first = _settings(element_size=6.0)
+    first = _build_settings(element_size=6.0)
     script = ScriptedSettings(first, None)
     monkeypatch.setattr(main_window, "ask_mesh_settings", script)
     select_model(window.parts_builder, "box")
@@ -260,7 +260,7 @@ def test_create_mesh_cancel(window, monkeypatch):
       'fine_size': 0.5, 'radius': 2.0}),
 ])
 def test_add_region_round_trip(window, monkeypatch, action, kind, title, region):
-    first = _settings(action=action, rows=[convert_region_to_row(VERTEX_REGION)])
+    first = _build_settings(action=action, rows=[convert_region_to_row(VERTEX_REGION)])
     script = ScriptedSettings(first, None)
     picks = []
 
@@ -281,8 +281,8 @@ def test_add_region_round_trip(window, monkeypatch, action, kind, title, region)
 
 
 def test_pick_cap_round_trip(window, monkeypatch):
-    script = ScriptedSettings(_settings(action='pick_cap'),
-                              _settings(action='pick_cap'), None)
+    script = ScriptedSettings(_build_settings(action='pick_cap'),
+                              _build_settings(action='pick_cap'), None)
     picks = []
 
     def fake_pick(parent, model_data, kind, single, title, initial):
@@ -301,7 +301,7 @@ def test_pick_cap_round_trip(window, monkeypatch):
 
 
 def test_cancelled_pick_adds_nothing(window, monkeypatch):
-    script = ScriptedSettings(_settings(action='add_local'), None)
+    script = ScriptedSettings(_build_settings(action='add_local'), None)
     monkeypatch.setattr(main_window, "ask_mesh_settings", script)
     monkeypatch.setattr(main_window, "pick_entities",
                         lambda parent, model_data, **kw: None)
@@ -312,13 +312,13 @@ def test_cancelled_pick_adds_nothing(window, monkeypatch):
 
 def test_mesh_failure_is_reported(window, monkeypatch):
     monkeypatch.setattr(main_window, "ask_mesh_settings",
-                        ScriptedSettings(_settings()))
+                        ScriptedSettings(_build_settings()))
     select_model(window.parts_builder, "box")
 
-    def broken(config):
+    def raise_error(config):
         raise RuntimeError("gmsh says no")
 
-    monkeypatch.setattr(window._core, "mesh", broken)
+    monkeypatch.setattr(window._core, "mesh", raise_error)
     window.action_create_mesh.trigger()
     assert window.boxes["error"] == [
         ("Mesh Error", "Failed to generate mesh:\ngmsh says no")]
@@ -327,7 +327,7 @@ def test_mesh_failure_is_reported(window, monkeypatch):
 
 def test_mesh_warning_is_shown(window, monkeypatch):
     monkeypatch.setattr(main_window, "ask_mesh_settings",
-                        ScriptedSettings(_settings()))
+                        ScriptedSettings(_build_settings()))
     select_model(window.parts_builder, "box")
     monkeypatch.setattr(window._core, "mesh", lambda config: {
         'node_count': 1, 'element_count': 2, 'element_types': {},
@@ -346,16 +346,16 @@ def test_missing_gmsh(window, monkeypatch):
 
 # ---- View / Save Mesh -----------------------------------------------------------
 
-def _meshed(window, monkeypatch):
+def _create_box_mesh(window, monkeypatch):
     monkeypatch.setattr(main_window, "ask_mesh_settings",
-                        ScriptedSettings(_settings()))
+                        ScriptedSettings(_build_settings()))
     select_model(window.parts_builder, "box")
     window.action_create_mesh.trigger()
     assert window._core.has_mesh()
 
 
 def test_view_mesh(window, monkeypatch, fake_viewer):
-    _meshed(window, monkeypatch)
+    _create_box_mesh(window, monkeypatch)
     fake_viewer.probe = lambda: (window.tabs.isEnabled(),
                                  window.action_view_mesh.isEnabled())
     window.action_view_mesh.trigger()
@@ -366,7 +366,7 @@ def test_view_mesh(window, monkeypatch, fake_viewer):
     assert window.status_label.text() == "Viewer closed. Ready to continue."
 
 
-def _first_pids(model_data):
+def _find_first_pids(model_data):
     found = {}
     for _label, pd in create_polydatas_per_part(model_data, with_face_index=True):
         for key in ("face_pids", "vertex_pids", "edge_pids"):
@@ -380,7 +380,7 @@ def _first_pids(model_data):
     ("box.json", "meshdata_json_composite"),
 ])
 def test_save_mesh(window, monkeypatch, tmp_path, name, fmt):
-    _meshed(window, monkeypatch)
+    _create_box_mesh(window, monkeypatch)
     target = tmp_path / name
     asked = []
 
@@ -399,8 +399,8 @@ def test_save_mesh(window, monkeypatch, tmp_path, name, fmt):
 
 
 def test_save_meshdata_carries_the_picked_owners(window, monkeypatch, tmp_path):
-    _meshed(window, monkeypatch)
-    pids = _first_pids(window._core.get_model_data())
+    _create_box_mesh(window, monkeypatch)
+    pids = _find_first_pids(window._core.get_model_data())
     window._picked_faces = [(pids["face_pids"], "myface")]
     window._picked_vertices = [(pids["vertex_pids"], "myvertex")]
     window._picked_edges = [(pids["edge_pids"], "myedge")]
@@ -418,8 +418,8 @@ def test_save_meshdata_carries_the_picked_owners(window, monkeypatch, tmp_path):
 
 def test_save_composite_carries_the_picked_owners(window, monkeypatch,
                                                   tmp_path):
-    _meshed(window, monkeypatch)
-    pids = _first_pids(window._core.get_model_data())
+    _create_box_mesh(window, monkeypatch)
+    pids = _find_first_pids(window._core.get_model_data())
     window._picked_faces = [(pids["face_pids"], "myface")]
     target = tmp_path / "composite.json"
     monkeypatch.setattr(main_window, "ask_save_mesh_file",
@@ -434,7 +434,7 @@ def test_save_composite_carries_the_picked_owners(window, monkeypatch,
 
 
 def test_save_mesh_cancel(window, monkeypatch):
-    _meshed(window, monkeypatch)
+    _create_box_mesh(window, monkeypatch)
     monkeypatch.setattr(main_window, "ask_save_mesh_file",
                         lambda parent, name, initial_dir=None: None)
     window.action_save_mesh.trigger()
@@ -442,15 +442,15 @@ def test_save_mesh_cancel(window, monkeypatch):
 
 
 def test_save_mesh_failure_is_reported(window, monkeypatch, tmp_path):
-    _meshed(window, monkeypatch)
+    _create_box_mesh(window, monkeypatch)
     monkeypatch.setattr(main_window, "ask_save_mesh_file",
                         lambda parent, name, initial_dir=None: (
                             str(tmp_path / "m.msh"), "msh"))
 
-    def broken(path, fmt, model_name=None):
+    def raise_error(path, fmt, model_name=None):
         raise OSError("disk full")
 
-    monkeypatch.setattr(window._core, "save_mesh", broken)
+    monkeypatch.setattr(window._core, "save_mesh", raise_error)
     window.action_save_mesh.trigger()
     assert window.boxes["error"] == [("Mesh Error", "Failed to save mesh:\ndisk full")]
     assert window.status_label.text() == "Error: Mesh save failed"

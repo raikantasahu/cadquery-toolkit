@@ -13,7 +13,7 @@ import sys
 
 import numpy as np
 
-from helpers import cadmodeldata
+from helpers import build_cadmodeldata
 from models.parts import get_part_function
 from models.assemblies import get_assembly_function
 from model.tessellation import (
@@ -22,30 +22,30 @@ from model.tessellation import (
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def _box_md():
+def _build_box_md():
     """F-box: a single-solid box — 12 edges, 8 vertices, 6 faces."""
-    return cadmodeldata(get_part_function("box")())
+    return build_cadmodeldata(get_part_function("box")())
 
 
-def _cyl_md():
+def _build_cyl_md():
     """F-quarter: the line-contact assembly (cylinder-quarter + block)."""
-    return cadmodeldata(
+    return build_cadmodeldata(
         get_assembly_function("hertzian_cylinder_on_block_quarter_symmetry")())
 
 
-def _edge_pids(pd):
+def _get_edge_pids(pd):
     return [str(v) for v in pd.field_data.get("edge_pids", [])]
 
 
 # ── T0 — tessellation surfaces edges ────────────────────────────────────────
 
 def test_box_edges_surfaced():
-    parts = create_polydatas_per_part(_box_md(), with_face_index=True)
+    parts = create_polydatas_per_part(_build_box_md(), with_face_index=True)
     assert len(parts) == 1
     _label, pd = parts[0]
     fd = pd.field_data
 
-    pids = _edge_pids(pd)
+    pids = _get_edge_pids(pd)
     assert pids == [f"E{i}" for i in range(12)], "box has 12 contiguous edges"
 
     # flat point buffer + offsets slice each polyline unambiguously
@@ -63,9 +63,9 @@ def test_box_edges_surfaced():
 
 
 def test_assembly_edges_global_contiguous():
-    parts = create_polydatas_per_part(_cyl_md(), with_face_index=True)
+    parts = create_polydatas_per_part(_build_cyl_md(), with_face_index=True)
     assert len(parts) == 2, "cylinder-quarter + foundation-quarter"
-    all_pids = [p for _l, pd in parts for p in _edge_pids(pd)]
+    all_pids = [p for _l, pd in parts for p in _get_edge_pids(pd)]
     assert all_pids, "edges surfaced on the assembly"
     # E# numbered globally across parts in traversal order, no gaps/dupes
     assert all_pids == [f"E{i}" for i in range(len(all_pids))]
@@ -74,12 +74,12 @@ def test_assembly_edges_global_contiguous():
 # ── T1 — find_anchor_for_pick bridges E# to an edge anchor ───────────────────────
 
 def test_edge_anchor_shape_and_on_edge():
-    for md in (_box_md(), _cyl_md()):
+    for md in (_build_box_md(), _build_cyl_md()):
         for _label, pd in create_polydatas_per_part(md, with_face_index=True):
             fd = pd.field_data
             pts = np.asarray(fd["edge_points"]).reshape(-1, 3)
             offs = np.asarray(fd["edge_offsets"])
-            for i, pid in enumerate(_edge_pids(pd)):
+            for i, pid in enumerate(_get_edge_pids(pd)):
                 a = find_anchor_for_pick(md, pid)
                 assert a and a["kind"] == "edge"
                 samples = a["samples"]
@@ -92,7 +92,7 @@ def test_edge_anchor_shape_and_on_edge():
 
 
 def test_unknown_edge_pid_misses():
-    md = _box_md()
+    md = _build_box_md()
     assert find_anchor_for_pick(md, "E9999") is None
 
 
@@ -102,7 +102,7 @@ def test_edge_lines_polydata_maps_cells_to_pids():
     """The toolkit-free builder the edge picker renders: one polyline cell per edge,
     cell_data['edge_index'] -> edge_pids gives the picked E#, and each cell's
     points reconstruct that edge's polyline."""
-    _label, pd = create_polydatas_per_part(_box_md(), with_face_index=True)[0]
+    _label, pd = create_polydatas_per_part(_build_box_md(), with_face_index=True)[0]
     fd = pd.field_data
     ep, eo = np.asarray(fd["edge_points"]).reshape(-1, 3), np.asarray(
         fd["edge_offsets"])
@@ -128,10 +128,10 @@ def test_edge_lines_polydata_maps_cells_to_pids():
 # ── T3 — identity is stable / repeatable ────────────────────────────────────
 
 def test_edge_ids_repeatable():
-    a = create_polydatas_per_part(_cyl_md(), with_face_index=True)
-    b = create_polydatas_per_part(_cyl_md(), with_face_index=True)
+    a = create_polydatas_per_part(_build_cyl_md(), with_face_index=True)
+    b = create_polydatas_per_part(_build_cyl_md(), with_face_index=True)
     for (_la, pa), (_lb, pb) in zip(a, b):
-        assert _edge_pids(pa) == _edge_pids(pb)
+        assert _get_edge_pids(pa) == _get_edge_pids(pb)
         np.testing.assert_array_equal(
             np.asarray(pa.field_data["edge_points"]),
             np.asarray(pb.field_data["edge_points"]))
@@ -154,6 +154,6 @@ def test_list_entities_lists_edges():
               for tok in (line.strip().split(":", 1)[0],)
               if tok.startswith("E") and tok[1:].isdigit()}
     n_edges = sum(len(create_polydatas_per_part(
-        _cyl_md(), with_face_index=True)[i][1].field_data.get("edge_pids", []))
+        _build_cyl_md(), with_face_index=True)[i][1].field_data.get("edge_pids", []))
         for i in range(2))
     assert len(listed) == n_edges

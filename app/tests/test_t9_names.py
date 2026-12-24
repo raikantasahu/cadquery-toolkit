@@ -9,13 +9,13 @@ import os
 
 import gmsh
 
-from helpers import gmsh_session
+from helpers import open_gmsh_session
 from mesher.resolver import GeometricResolver
 
 
 def test_resolution_is_geometry_only(nist_dir):
     step = os.path.join(nist_dir, "nist_ctc_01_asme1_ap242-e1.stp")
-    with gmsh_session(step):
+    with open_gmsh_session(step):
         r = GeometricResolver()
         # the manifest exposes no name field at all
         assert all("name" not in e for e in r.describe_entities())

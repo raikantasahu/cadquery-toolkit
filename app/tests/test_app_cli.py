@@ -10,7 +10,7 @@ import sys
 
 import yaml
 
-from helpers import cadmodeldata
+from helpers import build_cadmodeldata
 from model.tessellation import create_polydatas_per_part
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -38,7 +38,7 @@ def test_list_entities():
 def test_pid_owners_on_assembly(fixtures, tmp_path):
     # PIDs are deterministic for a registry model, so compute the same ones the
     # CLI will see (fixtures' hertz is built from the same registry function).
-    md = cadmodeldata(fixtures["hertz"]["model"])
+    md = build_cadmodeldata(fixtures["hertz"]["model"])
     face_pid = vtx_pid = None
     for _label, pd in create_polydatas_per_part(md, with_face_index=True):
         fd = pd.field_data

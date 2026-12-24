@@ -6,14 +6,14 @@ returns exactly the one on that part.
 """
 import gmsh
 
-from helpers import gmsh_session
+from helpers import open_gmsh_session
 from mesher.resolver import GeometricResolver
 
 POLE = (0.0, 0.0, -10.0)
 
 
 def test_contact_vertex_disambiguation(fixtures):
-    with gmsh_session(fixtures["hertz"]["step"]):
+    with open_gmsh_session(fixtures["hertz"]["step"]):
         r = GeometricResolver()
         vols = [t for _, t in gmsh.model.getEntities(3)]
         assert len(vols) == 2

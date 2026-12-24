@@ -10,7 +10,7 @@ import sys
 
 import gmsh
 
-from helpers import dist, gmsh_session
+from helpers import compute_distance, open_gmsh_session
 from mesher.resolver import GeometricResolver
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -19,7 +19,7 @@ _NIST = "nist_ctc_01_asme1_ap242-e1.stp"
 
 def test_manifest_is_valid_ground_truth_and_resolves(nist_dir):
     step = os.path.join(nist_dir, _NIST)
-    with gmsh_session(step):
+    with open_gmsh_session(step):
         r = GeometricResolver()
         manifest = r.describe_entities()
 
@@ -34,7 +34,7 @@ def test_manifest_is_valid_ground_truth_and_resolves(nist_dir):
             d, t = e["dim"], e["tag"]
             com = (tuple(gmsh.model.getValue(0, t, [])) if d == 0
                    else tuple(gmsh.model.occ.getCenterOfMass(d, t)))
-            assert dist(e["com"], com) <= 1e-6, f"{d}:{t} centroid drift"
+            assert compute_distance(e["com"], com) <= 1e-6, f"{d}:{t} centroid drift"
             if d >= 1:
                 assert abs(e["meas"] - gmsh.model.occ.getMass(d, t)) \
                     <= 1e-6 * max(1.0, e["meas"])

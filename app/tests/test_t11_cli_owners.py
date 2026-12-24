@@ -10,7 +10,7 @@ import sys
 
 import yaml
 
-from helpers import dist
+from helpers import compute_distance
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -45,4 +45,4 @@ def test_cli_geometric_owners(fixtures, tmp_path):
     fb = conts["fixed-bottom"]["nodeIds"]
     assert fb and all(abs(nodes[n][2] + 40.0) < 1e-6 for n in fb)
     cb = conts["contact-block"]["nodeIds"]
-    assert cb and all(dist(nodes[n], (0.0, 0.0, -10.0)) < 1e-6 for n in cb)
+    assert cb and all(compute_distance(nodes[n], (0.0, 0.0, -10.0)) < 1e-6 for n in cb)

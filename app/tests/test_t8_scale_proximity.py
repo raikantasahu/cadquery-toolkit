@@ -9,7 +9,7 @@ import gmsh
 import pytest
 
 from exporter.step_exporter import export
-from helpers import gmsh_session
+from helpers import open_gmsh_session
 from mesher.resolver import EntityResolutionError, GeometricResolver
 from models.parts import get_part_function
 
@@ -20,7 +20,7 @@ def test_scale_robustness(tmp_path, radius):
                                                     sweep_angle=90.0)
     step = str(tmp_path / f"hemi_{radius}.step")
     export(model, step)
-    with gmsh_session(step):
+    with open_gmsh_session(step):
         r = GeometricResolver()
         for _, t in gmsh.model.getEntities(2):
             com = gmsh.model.occ.getCenterOfMass(2, t)
@@ -33,7 +33,7 @@ def test_proximity_dense_features(nist_dir):
     """Every face of a real NIST part (dense features) resolves to itself, not
     a near neighbour. Also a perf sanity (≈117 faces)."""
     step = os.path.join(nist_dir, "nist_ctc_01_asme1_ap242-e1.stp")
-    with gmsh_session(step):
+    with open_gmsh_session(step):
         r = GeometricResolver()
         for _, t in gmsh.model.getEntities(2):
             com = gmsh.model.occ.getCenterOfMass(2, t)
@@ -43,7 +43,7 @@ def test_proximity_dense_features(nist_dir):
 
 
 def test_near_miss(fixtures):
-    with gmsh_session(fixtures["hertz"]["step"]):
+    with open_gmsh_session(fixtures["hertz"]["step"]):
         r = GeometricResolver()
         _, t = gmsh.model.getEntities(0)[0]
         xyz = list(gmsh.model.getValue(0, t, []))

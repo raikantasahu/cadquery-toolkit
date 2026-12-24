@@ -17,11 +17,11 @@ import cadquery as cq
 import pytest
 
 from exporter.step_exporter import export as step_export
-from helpers import gmsh_session
+from helpers import open_gmsh_session
 from mesher.resolver import EntityResolutionError, GeometricResolver
 
 
-def _bar_step(tmp_path, length):
+def _save_bar_step(tmp_path, length):
     """App parametric part: a length x 1 x 1 bar spanning x in [0, length], so
     its +x face (with that face's corners and edges) sits at the plane x=length.
     Exported to STEP just as the app would."""
@@ -35,7 +35,7 @@ def _bar_step(tmp_path, length):
     return path
 
 
-def _anchors_at(x):
+def _build_anchors_at(x):
     """The three reference kinds, all pinned to the +x face at plane x=`x`:
     a corner vertex, a bounding edge, and the face centroid+area."""
     return {
@@ -53,17 +53,17 @@ def _resolve_all(r, a):
 
 
 def test_parametric_references_invalidate_loudly(tmp_path):
-    stale = _anchors_at(2.0)   # references made against the length=2 geometry
-    fresh = _anchors_at(3.0)   # the same references re-made against length=3
+    stale = _build_anchors_at(2.0)   # references made against the length=2 geometry
+    fresh = _build_anchors_at(3.0)   # the same references re-made against length=3
 
     # Positive control: the references resolve against the geometry they were
     # made on, so a failure below is the parameter change, not a bad anchor.
-    with gmsh_session(_bar_step(tmp_path, 2.0)):
+    with open_gmsh_session(_save_bar_step(tmp_path, 2.0)):
         _resolve_all(GeometricResolver(), stale)
 
     # Re-evaluate the model at length=3: the +x face (and its corners/edges)
     # moved by 1.0 in x -- far beyond the resolver's tolerance.
-    with gmsh_session(_bar_step(tmp_path, 3.0)):
+    with open_gmsh_session(_save_bar_step(tmp_path, 3.0)):
         r = GeometricResolver()
 
         # Stale references are flagged loudly -- never snapped to a near entity.

@@ -12,7 +12,7 @@ from importer import step_importer
 from model.tessellation import create_polydatas_per_part
 
 
-def _first_face_pid(md):
+def _find_first_face_pid(md):
     for _label, pd in create_polydatas_per_part(md, with_face_index=True):
         fp = pd.field_data.get("face_pids", [])
         if len(fp):
@@ -29,7 +29,7 @@ def test_imported_step_meshes_and_owner_attaches(fixtures, tmp_path):
     core.set_model(model, "hemi-imported")
 
     md = core.get_model_data()
-    face_pid = _first_face_pid(md)
+    face_pid = _find_first_face_pid(md)
     assert face_pid, "imported part should expose F# face PIDs"
     core.set_face_owners([(face_pid, "imported-face")])
 

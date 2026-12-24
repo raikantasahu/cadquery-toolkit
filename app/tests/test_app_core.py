@@ -9,11 +9,11 @@ import os
 import pytest
 
 from app_core import AppCore, AppError
-from helpers import cad_counts
+from helpers import count_cad_entities
 from model.tessellation import create_polydatas_per_part
 
 
-def _first_pids(md):
+def _find_first_pids(md):
     face_pid = vtx_pid = None
     for _label, pd in create_polydatas_per_part(md, with_face_index=True):
         fd = pd.field_data
@@ -27,7 +27,7 @@ def _first_pids(md):
 def test_set_model_then_model_data(fixtures):
     core = AppCore()
     core.set_model(fixtures["hertz"]["model"], "hertz")
-    assert all(c > 0 for c in cad_counts(core.get_model_data()))
+    assert all(c > 0 for c in count_cad_entities(core.get_model_data()))
     # cached: second call returns the same object
     assert core.get_model_data() is core.get_model_data()
 
@@ -73,7 +73,7 @@ def test_no_model_raises():
 def test_anchors_resolve(fixtures):
     core = AppCore()
     core.set_model(fixtures["hertz"]["model"], "hertz")
-    face_pid, vtx_pid = _first_pids(core.get_model_data())
+    face_pid, vtx_pid = _find_first_pids(core.get_model_data())
     assert core.find_face_anchor(face_pid)["kind"] == "face"
     coord, part_index = core.find_vertex_anchor(vtx_pid)
     assert len(coord) == 3 and isinstance(part_index, int)
@@ -82,7 +82,7 @@ def test_anchors_resolve(fixtures):
 def test_mesh_and_save_wires_owners(fixtures, tmp_path):
     core = AppCore()
     core.set_model(fixtures["hertz"]["model"], "hertz")
-    face_pid, vtx_pid = _first_pids(core.get_model_data())
+    face_pid, vtx_pid = _find_first_pids(core.get_model_data())
     core.set_face_owners([(face_pid, "myface")])
     core.set_vertex_owners([(vtx_pid, "myvertex")])
 

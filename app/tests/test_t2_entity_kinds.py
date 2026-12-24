@@ -7,13 +7,13 @@ resolve, and assert the resolution includes that entity. Independent of tags
 import gmsh
 import pytest
 
-from helpers import edge_samples, face_samples, gmsh_session
+from helpers import sample_edge_points, sample_face_points, open_gmsh_session
 from mesher.resolver import GeometricResolver
 
 
 @pytest.mark.parametrize("name", ["hertz", "hemisphere"])
 def test_round_trip_all_kinds(fixtures, name):
-    with gmsh_session(fixtures[name]["step"]):
+    with open_gmsh_session(fixtures[name]["step"]):
         r = GeometricResolver()
 
         # Vertices
@@ -26,14 +26,14 @@ def test_round_trip_all_kinds(fixtures, name):
         for _, t in gmsh.model.getEntities(1):
             if gmsh.model.occ.getMass(1, t) < 1e-7:
                 continue
-            assert t in r.resolve_edge(edge_samples(t)), \
+            assert t in r.resolve_edge(sample_edge_points(t)), \
                 f"edge {t} did not round-trip"
 
         # Faces (centroid + area + facet samples)
         for _, t in gmsh.model.getEntities(2):
             com = gmsh.model.occ.getCenterOfMass(2, t)
             area = gmsh.model.occ.getMass(2, t)
-            got = r.resolve_face(com, area=area, facet_samples=face_samples(t))
+            got = r.resolve_face(com, area=area, facet_samples=sample_face_points(t))
             assert t in got, f"face {t} did not round-trip (got {got})"
 
         # Parts (volume centroid)

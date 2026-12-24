@@ -34,36 +34,36 @@ def _assert_lf_only(path):
 
 # ── T2 — CADModelData round-trip ────────────────────────────────────────────
 
-def _named_assembly():
+def _build_named_assembly():
     a = cq.Assembly()
     a.add(cq.Workplane("XY").box(1, 1, 1), name=NAME)
     a.add(cq.Workplane("XY").box(1, 1, 1).translate((2, 0, 0)), name="plain")
     return a
 
 
-def _component_names(md):
+def _list_component_names(md):
     return {c.ComponentName for c in md.ChildComponents}
 
 
 def test_cadmodeldata_save_load_roundtrip(tmp_path):
-    md = convert_assembly_to_modeldata(_named_assembly())
-    assert NAME in _component_names(md)
+    md = convert_assembly_to_modeldata(_build_named_assembly())
+    assert NAME in _list_component_names(md)
     out = str(tmp_path / "named.json")
     md.save(out)
 
     raw = _assert_lf_only(out)
     assert raw.isascii(), "json.dump escapes non-ASCII (ensure_ascii default)"
-    assert NAME in _component_names(CADModelData.load(out))
+    assert NAME in _list_component_names(CADModelData.load(out))
 
 
 def test_cadmodeldata_loads_raw_utf8(tmp_path):
     """A writer that emits raw UTF-8 (e.g. the C# side) must load unchanged —
     the case a locale-encoding read garbles on Windows."""
-    md = convert_assembly_to_modeldata(_named_assembly())
+    md = convert_assembly_to_modeldata(_build_named_assembly())
     out = tmp_path / "raw.json"
     out.write_bytes(json.dumps(md.to_dict(), ensure_ascii=False).encode("utf-8"))
     assert NAME.encode("utf-8") in out.read_bytes()
-    assert NAME in _component_names(CADModelData.load(str(out)))
+    assert NAME in _list_component_names(CADModelData.load(str(out)))
 
 
 # ── T3 — mesh exporters ─────────────────────────────────────────────────────

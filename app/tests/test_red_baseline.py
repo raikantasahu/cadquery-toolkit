@@ -10,7 +10,7 @@ import json
 
 import gmsh
 
-from helpers import dist
+from helpers import compute_distance
 from mesher import create_mesh, save_mesh_meshdata_json
 from mesher.resolver import EntityResolutionError
 
@@ -56,7 +56,7 @@ def test_owner_containers_resolve_to_correct_entities(fixtures, tmp_path):
     sc = conts["sphere-contact"]["nodeIds"]
     assert bc and sc and set(bc).isdisjoint(sc)
     for nid in bc + sc:
-        assert dist(nodes[nid], POLE) < 1e-6
+        assert compute_distance(nodes[nid], POLE) < 1e-6
 
     # The face owner attaches to the block's bottom face (all nodes at z=-40).
     fb = conts["fixed-bottom"]["nodeIds"]
