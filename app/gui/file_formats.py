@@ -31,13 +31,13 @@ OPEN_FILTERS = [
 ALL_SUPPORTED = "All supported formats"
 
 
-def all_patterns(filters):
+def list_all_patterns(filters):
     """Every distinct glob pattern in ``filters``, in order (the "All supported"
     filter)."""
     return list(dict.fromkeys(p for entry in filters for p in entry[1]))
 
 
-def default_extension(entry):
+def get_default_extension(entry):
     """The extension a filter entry appends, e.g. ``".msh"``."""
     return entry[1][0].lstrip("*")
 
@@ -60,7 +60,7 @@ def ensure_extension(filters, filename, selected_idx):
         # if missing, but trust the user's choice for the format key.
         entry = filters[selected_idx]
         if not any(lower.endswith(p.lstrip("*")) for p in entry[1]):
-            filename = filename + default_extension(entry)
+            filename = filename + get_default_extension(entry)
         return filename, entry[2]
 
     # "All supported" was active — pick the first filter whose extension
@@ -70,4 +70,4 @@ def ensure_extension(filters, filename, selected_idx):
             if lower.endswith(pat.lstrip("*")):
                 return filename, entry[2]
     entry = filters[0]
-    return filename + default_extension(entry), entry[2]
+    return filename + get_default_extension(entry), entry[2]

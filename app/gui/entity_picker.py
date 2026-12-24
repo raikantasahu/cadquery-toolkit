@@ -9,7 +9,7 @@ pick mode and returns the picked ``(persistent_id, label)`` entities.
 
 Pattern for a new mesh control that needs a picked entity::
 
-    model_data = self._current_model_data()           # build once
+    model_data = self._get_current_model_data()           # build once
     picked = pick_entities(self, model_data, kind="face", single=True)
     # picked is (pid, label) or None  (single=True)
     #   or a list of (pid, label)     (single=False)

@@ -10,7 +10,7 @@ import os
 import subprocess
 import sys
 
-from viewer.picking import _next_auto_pick_number
+from viewer.picking import _compute_next_auto_pick_number
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -66,8 +66,8 @@ def test_model_viewer_resolves_lazily():
 
 def test_next_auto_pick_number_pure_logic():
     """A pure picking helper, unit-testable headlessly (no plotter)."""
-    assert _next_auto_pick_number([]) == 1
-    assert _next_auto_pick_number([("F0", "Face 1"), ("F3", "Face 3")]) == 4
-    assert _next_auto_pick_number([("V0", "Vertex 2")], prefix="Vertex") == 3
+    assert _compute_next_auto_pick_number([]) == 1
+    assert _compute_next_auto_pick_number([("F0", "Face 1"), ("F3", "Face 3")]) == 4
+    assert _compute_next_auto_pick_number([("V0", "Vertex 2")], prefix="Vertex") == 3
     # a user-renamed label doesn't match "{prefix} N" and is ignored
-    assert _next_auto_pick_number([("F0", "Top surface")]) == 1
+    assert _compute_next_auto_pick_number([("F0", "Top surface")]) == 1

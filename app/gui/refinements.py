@@ -20,7 +20,7 @@ ROUND_TRIP_ACTIONS = (
 COL_SCOPE, COL_ANCHOR, COL_FINE, COL_RADIUS, COL_LABEL, COL_KIND = range(6)
 
 
-def region_to_row(region):
+def convert_region_to_row(region):
     """A refinement-region dict as the table's six string cells."""
     is_edge = bool(region.get('edge_pid'))
     return [
@@ -46,7 +46,7 @@ def parse_positive(text):
     return f"{value:g}" if value > 0 else None
 
 
-def row_to_region(row):
+def convert_row_to_region(row):
     """The table row back as a region dict, or None if a size isn't numeric."""
     try:
         fine = float(row[COL_FINE])
@@ -63,14 +63,14 @@ def row_to_region(row):
     return region
 
 
-def mesh_settings_values(*, action, mesh_type, element_size, sag_enabled,
+def build_mesh_settings_values(*, action, mesh_type, element_size, sag_enabled,
                          sag_value, extrude_checked, num_layers, rows,
                          active_tab, cap_face_pid):
     """Assemble the Mesh Settings result dict.
 
     Args:
         action: ``'ok'``, one of ``ROUND_TRIP_ACTIONS``, or None (cancelled).
-        rows: The region table's rows (six-string lists, see ``region_to_row``).
+        rows: The region table's rows (six-string lists, see ``convert_region_to_row``).
         extrude_checked: The extrusion checkbox; it only counts for hex8.
         cap_face_pid: PersistentID of the cap face, or None.
 
@@ -82,7 +82,7 @@ def mesh_settings_values(*, action, mesh_type, element_size, sag_enabled,
     if action is None:
         return None
     extrude_enabled = mesh_type == "hex8" and extrude_checked
-    regions = [r for r in map(row_to_region, rows) if r is not None]
+    regions = [r for r in map(convert_row_to_region, rows) if r is not None]
     values = {
         'mesh_type': mesh_type,
         'element_size': element_size,

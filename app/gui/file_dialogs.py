@@ -11,14 +11,14 @@ from PySide6.QtWidgets import QApplication, QDialog, QFileDialog
 
 from gui.file_formats import (
     ALL_SUPPORTED, EXPORT_FILTERS, MESH_FILTERS, OPEN_FILTERS,
-    all_patterns, default_extension, ensure_extension,
+    list_all_patterns, get_default_extension, ensure_extension,
 )
 
 
-def _name_filters(filters):
+def _build_name_filters(filters):
     """Qt name-filter strings: one per entry, then the "All supported" one."""
     return [entry[0] for entry in filters] + [
-        f"{ALL_SUPPORTED} ({' '.join(all_patterns(filters))})"]
+        f"{ALL_SUPPORTED} ({' '.join(list_all_patterns(filters))})"]
 
 
 def make_save_dialog(parent, title, filters, default_name, initial_dir=None):
@@ -33,33 +33,33 @@ def make_save_dialog(parent, title, filters, default_name, initial_dir=None):
     dialog = QFileDialog(parent, title)
     dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
     dialog.setFileMode(QFileDialog.FileMode.AnyFile)
-    names = _name_filters(filters)
+    names = _build_name_filters(filters)
     dialog.setNameFilters(names)
     dialog.selectNameFilter(names[0])
-    dialog.setDefaultSuffix(default_extension(filters[0]).lstrip("."))
+    dialog.setDefaultSuffix(get_default_extension(filters[0]).lstrip("."))
     if initial_dir:
         dialog.setDirectory(initial_dir)
     dialog.selectFile(default_name)
 
-    def _on_filter_selected(name):
+    def _handle_filter_selected(name):
         idx = names.index(name) if name in names else len(filters)
         # "All supported" has no single extension; ensure_extension decides.
-        suffix = (default_extension(filters[idx]).lstrip(".")
+        suffix = (get_default_extension(filters[idx]).lstrip(".")
                   if idx < len(filters) else "")
         dialog.setDefaultSuffix(suffix)
 
-    dialog.filterSelected.connect(_on_filter_selected)
+    dialog.filterSelected.connect(_handle_filter_selected)
     return dialog
 
 
-def save_dialog_result(dialog, filters):
+def get_save_dialog_result(dialog, filters):
     """``(filename, format_key)`` from an accepted save dialog.
 
     The selected filter decides the format; "All supported" falls back to the
     typed extension (see ``ensure_extension``).
     """
     filename = dialog.selectedFiles()[0]
-    names = _name_filters(filters)
+    names = _build_name_filters(filters)
     selected = dialog.selectedNameFilter()
     idx = names.index(selected) if selected in names[:len(filters)] else None
     return ensure_extension(filters, filename, idx)
@@ -70,7 +70,7 @@ def _run_save_dialog(parent, title, filters, default_name, initial_dir):
                               initial_dir)
     if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.selectedFiles():
         return None
-    return save_dialog_result(dialog, filters)
+    return get_save_dialog_result(dialog, filters)
 
 
 # ── Public API ───────────────────────────────────────────────────────────────
@@ -87,7 +87,7 @@ def ask_open_file(parent=None):
     _app = QApplication.instance() or QApplication(sys.argv)
     filename, _ = QFileDialog.getOpenFileName(
         parent, "Select a model or mesh file", "",
-        ";;".join(_name_filters(OPEN_FILTERS)))
+        ";;".join(_build_name_filters(OPEN_FILTERS)))
     return filename or None
 
 

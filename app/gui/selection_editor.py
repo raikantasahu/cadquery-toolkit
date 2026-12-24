@@ -53,7 +53,7 @@ class PickTable(EditableTable):
             self.setItem(row, 0, pid_item)
             self.setItem(row, 1, QTableWidgetItem(label))
 
-    def picks(self) -> Picks:
+    def get_picks(self) -> Picks:
         """The rows as ``(pid, label)``, labels stripped, empty labels dropped."""
         rows = []
         for row in range(self.rowCount()):
@@ -65,7 +65,7 @@ class PickTable(EditableTable):
 
 
 class SelectionEditor(QDialog):
-    """Rename or remove picked entities; ``picks()`` holds the result."""
+    """Rename or remove picked entities; ``get_picks()`` holds the result."""
 
     def __init__(self, picks: Picks, title: str = "Edit Face Selection",
                  parent=None):
@@ -77,7 +77,7 @@ class SelectionEditor(QDialog):
 
         self.remove_button = QPushButton("Remove selected")
         self.remove_button.setAutoDefault(False)
-        self.remove_button.clicked.connect(self._on_remove)
+        self.remove_button.clicked.connect(self._handle_remove)
         self.clear_button = QPushButton("Remove all")
         self.clear_button.setAutoDefault(False)
         self.clear_button.clicked.connect(lambda: self.table.setRowCount(0))
@@ -98,7 +98,7 @@ class SelectionEditor(QDialog):
         layout.addLayout(button_row)
         layout.addWidget(self.buttons)
 
-    def _on_remove(self) -> None:
+    def _handle_remove(self) -> None:
         row = self.table.currentRow()
         if row >= 0:
             self.table.removeRow(row)
@@ -107,8 +107,8 @@ class SelectionEditor(QDialog):
         self.table.commit_open_editor()
         super().accept()
 
-    def picks(self) -> Picks:
-        return self.table.picks()
+    def get_picks(self) -> Picks:
+        return self.table.get_picks()
 
 
 def edit_selection(parent, picks: Picks,
@@ -127,4 +127,4 @@ def edit_selection(parent, picks: Picks,
     dialog = SelectionEditor(picks, title=title, parent=parent)
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return None
-    return dialog.picks()
+    return dialog.get_picks()

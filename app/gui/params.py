@@ -7,7 +7,7 @@ import inspect
 from typing import Union, get_args, get_origin
 
 
-def type_name(annotation) -> str:
+def get_type_name(annotation) -> str:
     """Get human-readable type name from annotation"""
     if annotation == inspect.Parameter.empty:
         return ""

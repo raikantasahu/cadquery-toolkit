@@ -7,7 +7,7 @@ checked by hand (Test.md T9).
 import pytest
 from PySide6.QtWidgets import QFileDialog
 
-from gui.file_dialogs import make_save_dialog, save_dialog_result
+from gui.file_dialogs import make_save_dialog, get_save_dialog_result
 from gui.file_formats import ALL_SUPPORTED, EXPORT_FILTERS, MESH_FILTERS
 
 
@@ -56,7 +56,7 @@ def test_file_type_decides_extension_and_format(make, tmp_path, choice,
     dialog = make(MESH_FILTERS, "box.msh")
     _choose(dialog, dialog.nameFilters()[choice])
     assert dialog.defaultSuffix() == suffix
-    assert save_dialog_result(dialog, MESH_FILTERS) == (
+    assert get_save_dialog_result(dialog, MESH_FILTERS) == (
         _qt_path(tmp_path / expected_name), fmt)
 
 
@@ -65,7 +65,7 @@ def test_all_supported_routes_on_the_typed_extension(make, tmp_path):
     _choose(dialog, dialog.nameFilters()[-1])
     assert dialog.defaultSuffix() == ""
     dialog.selectFile("part.json")
-    assert save_dialog_result(dialog, EXPORT_FILTERS) == (
+    assert get_save_dialog_result(dialog, EXPORT_FILTERS) == (
         _qt_path(tmp_path / "part.json"), "json")
 
 
@@ -73,7 +73,7 @@ def test_name_without_extension_gets_the_chosen_one(make, tmp_path):
     dialog = make(EXPORT_FILTERS, "part.step")
     _choose(dialog, dialog.nameFilters()[1])
     dialog.selectFile("part")
-    assert save_dialog_result(dialog, EXPORT_FILTERS) == (
+    assert get_save_dialog_result(dialog, EXPORT_FILTERS) == (
         _qt_path(tmp_path / "part.json"), "json")
 
 
@@ -82,5 +82,5 @@ def test_step_type_gives_a_clean_step_extension(make, tmp_path):
     dialog = make(EXPORT_FILTERS, "part.json")
     _choose(dialog, dialog.nameFilters()[1])
     _choose(dialog, dialog.nameFilters()[0])
-    assert save_dialog_result(dialog, EXPORT_FILTERS) == (
+    assert get_save_dialog_result(dialog, EXPORT_FILTERS) == (
         _qt_path(tmp_path / "part.step"), "step")

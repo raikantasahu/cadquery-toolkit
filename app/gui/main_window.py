@@ -72,7 +72,7 @@ class MainWindow(QMainWindow):
 
     # --- Construction ---
 
-    def _action(self, menu, text, handler) -> QAction:
+    def _add_action(self, menu, text, handler) -> QAction:
         action = QAction(text, self)
         action.setEnabled(False)
         if handler is not None:
@@ -89,36 +89,36 @@ class MainWindow(QMainWindow):
         """
         self.model_menu = model_menu = QMenu("&Model", self)
         self.menuBar().addMenu(model_menu)
-        self.action_view = self._action(model_menu, "View", self._on_menu_view)
-        self.action_export = self._action(
-            model_menu, "Export", self._on_menu_export)
+        self.action_view = self._add_action(model_menu, "View", self._handle_menu_view)
+        self.action_export = self._add_action(
+            model_menu, "Export", self._handle_menu_export)
         model_menu.addSeparator()
-        self.action_pick_faces = self._action(
-            model_menu, "Pick Faces…", self._on_menu_pick_faces)
-        self.action_edit_face_selection = self._action(
+        self.action_pick_faces = self._add_action(
+            model_menu, "Pick Faces…", self._handle_menu_pick_faces)
+        self.action_edit_face_selection = self._add_action(
             model_menu, "Edit Face Selection…",
-            self._on_menu_edit_face_selection)
-        self.action_pick_edges = self._action(
-            model_menu, "Pick Edges…", self._on_menu_pick_edges)
-        self.action_edit_edge_selection = self._action(
+            self._handle_menu_edit_face_selection)
+        self.action_pick_edges = self._add_action(
+            model_menu, "Pick Edges…", self._handle_menu_pick_edges)
+        self.action_edit_edge_selection = self._add_action(
             model_menu, "Edit Edge Selection…",
-            self._on_menu_edit_edge_selection)
-        self.action_pick_vertices = self._action(
-            model_menu, "Pick Vertices…", self._on_menu_pick_vertices)
-        self.action_edit_vertex_selection = self._action(
+            self._handle_menu_edit_edge_selection)
+        self.action_pick_vertices = self._add_action(
+            model_menu, "Pick Vertices…", self._handle_menu_pick_vertices)
+        self.action_edit_vertex_selection = self._add_action(
             model_menu, "Edit Vertex Selection…",
-            self._on_menu_edit_vertex_selection)
+            self._handle_menu_edit_vertex_selection)
 
         self.mesh_menu = mesh_menu = QMenu("M&esh", self)
         self.menuBar().addMenu(mesh_menu)
-        self.action_create_mesh = self._action(
-            mesh_menu, "Create Mesh", self._on_menu_create_mesh)
-        self.action_view_mesh = self._action(
-            mesh_menu, "View Mesh", self._on_menu_view_mesh)
-        self.action_save_mesh = self._action(
-            mesh_menu, "Save Mesh", self._on_menu_save_mesh)
-        self.action_show_stats = self._action(
-            mesh_menu, "Show Stats", self._on_menu_show_stats)
+        self.action_create_mesh = self._add_action(
+            mesh_menu, "Create Mesh", self._handle_menu_create_mesh)
+        self.action_view_mesh = self._add_action(
+            mesh_menu, "View Mesh", self._handle_menu_view_mesh)
+        self.action_save_mesh = self._add_action(
+            mesh_menu, "Save Mesh", self._handle_menu_save_mesh)
+        self.action_show_stats = self._add_action(
+            mesh_menu, "Show Stats", self._handle_menu_show_stats)
 
     def _create_widgets(self) -> None:
         """Create the main UI"""
@@ -145,21 +145,21 @@ class MainWindow(QMainWindow):
         self.parts_builder = ModelBuilder(
             model_functions=get_all_parts(), kind_label="Part")
         self._wire_builder(self.parts_builder)
-        self.tabs.addTab(self._padded(self.parts_builder), "Parts")
+        self.tabs.addTab(self._wrap_page(self.parts_builder), "Parts")
 
         self.assemblies_builder = ModelBuilder(
             model_functions=get_all_assemblies(), kind_label="Assembly")
         self._wire_builder(self.assemblies_builder)
-        self.tabs.addTab(self._padded(self.assemblies_builder), "Assemblies")
+        self.tabs.addTab(self._wrap_page(self.assemblies_builder), "Assemblies")
 
         # Third source: an imported external STEP, used exactly like a built
         # model. It has no params/type change; a single model_changed on import.
         self.step_panel = StepImportPanel()
-        self.step_panel.view_requested.connect(self._on_view_requested)
+        self.step_panel.view_requested.connect(self._handle_view_requested)
         self.step_panel.status_changed.connect(
-            lambda message: self._on_status_changed(self.step_panel, message))
+            lambda message: self._handle_status_changed(self.step_panel, message))
         self.step_panel.model_changed.connect(self._invalidate_selections)
-        self.tabs.addTab(self._padded(self.step_panel), "Imported STEP")
+        self.tabs.addTab(self._wrap_page(self.step_panel), "Imported STEP")
 
         layout.addWidget(self.tabs, 1)
 
@@ -175,10 +175,10 @@ class MainWindow(QMainWindow):
 
         # Connect the tab-switch handler only after the tabs and status_label
         # exist (addTab emits currentChanged for the first tab).
-        self.tabs.currentChanged.connect(self._on_tab_switched)
+        self.tabs.currentChanged.connect(self._handle_tab_switched)
         self._sync_menu_enablement()
 
-    def _padded(self, widget: QWidget, margin: int = 10) -> QWidget:
+    def _wrap_page(self, widget: QWidget, margin: int = 10) -> QWidget:
         """Wrap a tab page so it has breathing room from the tab borders.
 
         The wrapper keeps a ``source`` attribute pointing at the page itself.
@@ -192,16 +192,16 @@ class MainWindow(QMainWindow):
 
     def _wire_builder(self, builder: ModelBuilder) -> None:
         """Connect a ModelBuilder's signals to the window's handlers."""
-        builder.view_requested.connect(self._on_view_requested)
+        builder.view_requested.connect(self._handle_view_requested)
         builder.status_changed.connect(
-            lambda message: self._on_status_changed(builder, message))
+            lambda message: self._handle_status_changed(builder, message))
         builder.params_changed.connect(self._invalidate_selections)
         builder.model_type_changed.connect(
             lambda _name: self._invalidate_selections())
 
     # --- Active-source helpers ---
 
-    def _source_at(self, index: int):
+    def _get_source_at(self, index: int):
         page = self.tabs.widget(index)
         return getattr(page, "source", None)
 
@@ -214,12 +214,12 @@ class MainWindow(QMainWindow):
         ``None`` when no tab is current. Callers either short-circuit on
         ``None`` or are gated by menu enablement.
         """
-        return self._source_at(self.tabs.currentIndex())
+        return self._get_source_at(self.tabs.currentIndex())
 
-    def _on_tab_switched(self, index: int) -> None:
+    def _handle_tab_switched(self, index: int) -> None:
         """Tab switch invalidates any held mesh, re-syncs menu enablement,
         and restores the new tab's last status."""
-        source = self._source_at(index)
+        source = self._get_source_at(index)
         self._invalidate_selections()
         status = source.last_status_message if source is not None else ""
         if not status:
@@ -233,19 +233,19 @@ class MainWindow(QMainWindow):
         self.tabs.setEnabled(not busy)
         self._sync_menu_enablement(enabled=not busy)
 
-    def _on_view_requested(self, _model) -> None:
+    def _handle_view_requested(self, _model) -> None:
         """Handle a view request from the active model source"""
         self.status_label.setText("Opening viewer...")
         QApplication.processEvents()
 
         viewer = ModelViewer(
-            on_closed=lambda v: self._on_viewer_closed(),
-            on_error=lambda v, msg: self._on_viewer_error(msg),
+            on_closed=lambda v: self._handle_viewer_closed(),
+            on_error=lambda v, msg: self._handle_viewer_error(msg),
         )
 
         # Convert the active model to CADModelData via the core and feed it to
         # the viewer (the core dispatches part vs assembly).
-        model_data = self._current_model_data()
+        model_data = self._get_current_model_data()
         if model_data is None:
             self.status_label.setText("Error: Conversion failed")
             return
@@ -261,13 +261,13 @@ class MainWindow(QMainWindow):
         # Show viewer (blocking)
         viewer.show_viewer()
 
-    def _on_viewer_error(self, message: str) -> None:
+    def _handle_viewer_error(self, message: str) -> None:
         """Handle viewer error"""
         self._set_busy(False)
         messages.show_error(self, "Viewer Error", message)
         self.status_label.setText("Error: Viewer failed")
 
-    def _on_viewer_closed(self) -> None:
+    def _handle_viewer_closed(self) -> None:
         """Called when the viewer window is closed"""
         self._set_busy(False)
         self.raise_()
@@ -276,14 +276,14 @@ class MainWindow(QMainWindow):
 
     # --- Menu callbacks ---
 
-    def _on_menu_view(self) -> None:
+    def _handle_menu_view(self) -> None:
         """Handle Model > View"""
         source = self.active_source
         if source is None:
             return
         source.request_view()
 
-    def _on_menu_pick_faces(self) -> None:
+    def _handle_menu_pick_faces(self) -> None:
         """Handle Model > Pick Faces."""
         self._open_pick_viewer(
             pick_mode="faces",
@@ -293,10 +293,10 @@ class MainWindow(QMainWindow):
                 "Close window when done."
             ),
             initial_picks=self._picked_faces,
-            on_closed=self._on_pick_faces_viewer_closed,
+            on_closed=self._handle_pick_faces_viewer_closed,
         )
 
-    def _on_menu_pick_vertices(self) -> None:
+    def _handle_menu_pick_vertices(self) -> None:
         """Handle Model > Pick Vertices."""
         self._open_pick_viewer(
             pick_mode="vertices",
@@ -306,10 +306,10 @@ class MainWindow(QMainWindow):
                 "Close window when done."
             ),
             initial_picks=self._picked_vertices,
-            on_closed=self._on_pick_vertices_viewer_closed,
+            on_closed=self._handle_pick_vertices_viewer_closed,
         )
 
-    def _on_menu_pick_edges(self) -> None:
+    def _handle_menu_pick_edges(self) -> None:
         """Handle Model > Pick Edges."""
         self._open_pick_viewer(
             pick_mode="edges",
@@ -319,7 +319,7 @@ class MainWindow(QMainWindow):
                 "Close window when done."
             ),
             initial_picks=self._picked_edges,
-            on_closed=self._on_pick_edges_viewer_closed,
+            on_closed=self._handle_pick_edges_viewer_closed,
         )
 
     def _open_pick_viewer(self, pick_mode, title, status_text,
@@ -330,13 +330,13 @@ class MainWindow(QMainWindow):
         window title, status text, the pre-populated selection, and the close
         handler that commits the result.
         """
-        model_data = self._current_model_data()
+        model_data = self._get_current_model_data()
         if model_data is None:
             return
 
         viewer = ModelViewer(
             on_closed=on_closed,
-            on_error=lambda v, msg: self._on_viewer_error(msg),
+            on_error=lambda v, msg: self._handle_viewer_error(msg),
         )
 
         if not viewer.set_mesh_from_dict(model_data, with_face_index=True):
@@ -353,18 +353,18 @@ class MainWindow(QMainWindow):
             pick_mode=pick_mode,
         )
 
-    def _on_pick_faces_viewer_closed(self, viewer) -> None:
+    def _handle_pick_faces_viewer_closed(self, viewer) -> None:
         """Commit face picks when the face picker closes."""
         self._picked_faces = list(viewer.picked_faces)
         self._finish_pick_viewer("face", "faces", len(self._picked_faces))
 
-    def _on_pick_vertices_viewer_closed(self, viewer) -> None:
+    def _handle_pick_vertices_viewer_closed(self, viewer) -> None:
         """Commit vertex picks when the vertex picker closes."""
         self._picked_vertices = list(viewer.picked_vertices)
         self._finish_pick_viewer(
             "vertex", "vertices", len(self._picked_vertices))
 
-    def _on_pick_edges_viewer_closed(self, viewer) -> None:
+    def _handle_pick_edges_viewer_closed(self, viewer) -> None:
         """Commit edge picks when the edge picker closes."""
         self._picked_edges = list(viewer.picked_edges)
         self._finish_pick_viewer("edge", "edges", len(self._picked_edges))
@@ -384,7 +384,7 @@ class MainWindow(QMainWindow):
                 f"{singular.capitalize()} picker closed. No {plural} selected."
             )
 
-    def _on_menu_edit_face_selection(self) -> None:
+    def _handle_menu_edit_face_selection(self) -> None:
         """Handle Model > Edit Face Selection."""
         if not self._picked_faces:
             return
@@ -398,7 +398,7 @@ class MainWindow(QMainWindow):
             f"Face selection updated. {n} face{'s' if n != 1 else ''}."
         )
 
-    def _on_menu_edit_vertex_selection(self) -> None:
+    def _handle_menu_edit_vertex_selection(self) -> None:
         """Handle Model > Edit Vertex Selection."""
         if not self._picked_vertices:
             return
@@ -414,7 +414,7 @@ class MainWindow(QMainWindow):
             f"{'vertex' if n == 1 else 'vertices'}."
         )
 
-    def _on_menu_edit_edge_selection(self) -> None:
+    def _handle_menu_edit_edge_selection(self) -> None:
         """Handle Model > Edit Edge Selection."""
         if not self._picked_edges:
             return
@@ -450,7 +450,7 @@ class MainWindow(QMainWindow):
             )
         return True
 
-    def _current_model_data(self) -> Optional[dict]:
+    def _get_current_model_data(self) -> Optional[dict]:
         """Sync the active model into the core and return its CADModelData dict
         for viewing/picking, or None (with an error box on conversion
         failure)."""
@@ -463,7 +463,7 @@ class MainWindow(QMainWindow):
                 self, "Conversion Error", f"Failed to convert model:\n{e}")
             return None
 
-    def _on_menu_export(self) -> None:
+    def _handle_menu_export(self) -> None:
         """Handle Model > Export"""
         source = self.active_source
         if source is None:
@@ -495,7 +495,7 @@ class MainWindow(QMainWindow):
         Thin wrapper over the reusable ``pick_entities`` pattern — the template
         any future face/edge/vertex mesh-control picker should follow.
         """
-        model_data = self._current_model_data()
+        model_data = self._get_current_model_data()
         if model_data is None:
             return None
         return pick_entities(
@@ -510,7 +510,7 @@ class MainWindow(QMainWindow):
         Returns (pid, label) or None. ``current`` is the previously picked
         vertex (pre-populates the picker), or None.
         """
-        model_data = self._current_model_data()
+        model_data = self._get_current_model_data()
         if model_data is None:
             return None
         return pick_entities(
@@ -524,7 +524,7 @@ class MainWindow(QMainWindow):
 
         Returns (pid, label) or None. ``current`` pre-populates the picker.
         """
-        model_data = self._current_model_data()
+        model_data = self._get_current_model_data()
         if model_data is None:
             return None
         return pick_entities(
@@ -533,7 +533,7 @@ class MainWindow(QMainWindow):
             initial=[current] if current else [],
         )
 
-    def _on_menu_create_mesh(self) -> None:
+    def _handle_menu_create_mesh(self) -> None:
         """Handle Mesh > Create Mesh"""
         if not HAS_GMSH:
             messages.show_error(
@@ -593,7 +593,7 @@ class MainWindow(QMainWindow):
 
         # Sync the active model into the core; it resolves the cap face and
         # refinement anchors geometrically from mesh_config and meshes.
-        if self._current_model_data() is None:
+        if self._get_current_model_data() is None:
             return
 
         self.status_label.setText("Generating mesh...")
@@ -619,7 +619,7 @@ class MainWindow(QMainWindow):
         if "warning" in stats:
             messages.show_error(self, "Mesh Warning", stats["warning"])
 
-    def _on_menu_view_mesh(self) -> None:
+    def _handle_menu_view_mesh(self) -> None:
         """Handle Mesh > View Mesh"""
         if not self._core.has_mesh():
             return
@@ -631,12 +631,12 @@ class MainWindow(QMainWindow):
         self.status_label.setText(
             "Mesh viewer open - close viewer window to continue")
 
-        if not show_mesh(ugrid, on_closed=self._on_viewer_closed,
-                         on_error=self._on_viewer_error):
+        if not show_mesh(ugrid, on_closed=self._handle_viewer_closed,
+                         on_error=self._handle_viewer_error):
             self._set_busy(False)
             self.status_label.setText("Error: Failed to load mesh")
 
-    def _on_menu_save_mesh(self) -> None:
+    def _handle_menu_save_mesh(self) -> None:
         """Handle Mesh > Save Mesh"""
         if not self._core.has_mesh():
             return
@@ -657,7 +657,7 @@ class MainWindow(QMainWindow):
         # For owner containers the core needs the current model + picked owners;
         # sync them so it can resolve owner selections geometrically.
         if fmt in ("meshdata_json", "meshdata_json_composite"):
-            if self._current_model_data() is None:
+            if self._get_current_model_data() is None:
                 return
             self._core.set_face_owners(self._picked_faces)
             self._core.set_vertex_owners(self._picked_vertices)
@@ -672,7 +672,7 @@ class MainWindow(QMainWindow):
 
         self.status_label.setText(f"Mesh saved to {Path(filename).name}")
 
-    def _on_menu_show_stats(self) -> None:
+    def _handle_menu_show_stats(self) -> None:
         """Handle Mesh > Show Stats"""
         stats = self._core.get_mesh_stats()
         if stats is None:
@@ -725,7 +725,7 @@ class MainWindow(QMainWindow):
         self._mesh_settings = None
         self._sync_menu_enablement()
 
-    def _on_status_changed(self, source, message: str) -> None:
+    def _handle_status_changed(self, source, message: str) -> None:
         """Show a source's status change.
 
         Filters out emissions from an inactive tab so they don't overwrite the

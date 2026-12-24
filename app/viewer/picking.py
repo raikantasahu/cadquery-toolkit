@@ -16,7 +16,7 @@ import numpy as np
 from .style import PICK_HIGHLIGHT_COLOR
 
 
-def _next_auto_pick_number(picks: List[tuple], prefix: str = "Face") -> int:
+def _compute_next_auto_pick_number(picks: List[tuple], prefix: str = "Face") -> int:
     """Pick a counter start so new auto-labels don't collide with existing ones.
 
     Existing labels of the form ``"{prefix} N"`` (the picker's default, e.g.
@@ -32,7 +32,7 @@ def _next_auto_pick_number(picks: List[tuple], prefix: str = "Face") -> int:
     return (max(used) + 1) if used else 1
 
 
-def _vtk_interactor(plotter):
+def _get_vtk_interactor(plotter):
     """Return the raw vtkRenderWindowInteractor from a PyVista plotter.
 
     Newer PyVista wraps the raw vtkRenderWindowInteractor in a
@@ -42,7 +42,7 @@ def _vtk_interactor(plotter):
     return getattr(iren, 'interactor', iren)
 
 
-def _on_left_click(plotter, callback, drag_tol=5):
+def _register_left_click(plotter, callback, drag_tol=5):
     """Invoke ``callback(x, y)`` on a left *click* that is not a camera drag.
 
     Picking fires on a left click (press + release at ~the same spot); a left
@@ -63,7 +63,7 @@ def _on_left_click(plotter, callback, drag_tol=5):
     renderer on the interactor style").
     """
     iren = plotter.iren
-    raw = _vtk_interactor(plotter)
+    raw = _get_vtk_interactor(plotter)
     press_xy = [None]
 
     def _press(*_):
@@ -126,10 +126,10 @@ def _setup_picking(plotter, pick_state, single, *, prefix, singular, plural,
             label_name)`` that draws the selection, or ``None`` if it can't.
     """
     pid_to_actors: Dict[str, tuple] = {}
-    next_pick_n = [_next_auto_pick_number(pick_state['picks'], prefix=prefix)]
+    next_pick_n = [_compute_next_auto_pick_number(pick_state['picks'], prefix=prefix)]
     overlay_name = f"{singular}_pick_overlay"
 
-    def _overlay_text() -> str:
+    def _build_overlay_text() -> str:
         if not pick_state['picks']:
             if single:
                 return (f"{prefix} picker: left-click a {singular} to select.\n"
@@ -150,7 +150,7 @@ def _setup_picking(plotter, pick_state, single, *, prefix, singular, plural,
         # returns a vtkCornerAnnotation (text set via SetText(corner, ...), not
         # SetInput), so replacing by name is the version-robust refresh.
         plotter.add_text(
-            _overlay_text(), position='upper_right', font_size=10,
+            _build_overlay_text(), position='upper_right', font_size=10,
             color='yellow', shadow=True, name=overlay_name,
         )
 
@@ -202,12 +202,12 @@ def _setup_picking(plotter, pick_state, single, *, prefix, singular, plural,
             if created is not None:
                 pid_to_actors[pid] = created
 
-    def _on_pick_click(x, y):
+    def _handle_pick_click(x, y):
         actor, idx = resolve_pick(x, y)
         if actor is not None:
             _toggle(actor, idx)
 
-    _on_left_click(plotter, _on_pick_click)
+    _register_left_click(plotter, _handle_pick_click)
 
 
 def _setup_multi_face_picking(plotter, part_entries, pick_state, single=False):

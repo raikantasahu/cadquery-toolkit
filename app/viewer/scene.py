@@ -1,7 +1,7 @@
 """Shared scene scaffolding for the CAD viewers.
 
 ``_setup_scene`` (grid floor, 3-light setup, axes, iso camera, view-preset
-keys), ``_combined_bounds`` (bounds union), and ``_add_visibility_checkboxes``
+keys), ``_compute_combined_bounds`` (bounds union), and ``_add_visibility_checkboxes``
 (per-part hide/show column). GUI-toolkit-free.
 """
 import numpy as np
@@ -32,13 +32,13 @@ def _add_visibility_checkboxes(plotter, part_entries,
         extra_actor = extra_actors_by_label.get(label)
 
         def _make_cb(a=actor, extra=extra_actor):
-            def cb(state):
+            def set_visibility(state):
                 v = 1 if state else 0
                 a.SetVisibility(v)
                 if extra is not None:
                     extra.SetVisibility(v)
                 plotter.render()
-            return cb
+            return set_visibility
         plotter.add_checkbox_button_widget(
             _make_cb(),
             value=True,
@@ -59,7 +59,7 @@ def _add_visibility_checkboxes(plotter, part_entries,
         y += button_size + pad
 
 
-def _combined_bounds(meshes):
+def _compute_combined_bounds(meshes):
     """Union of the bounds of ``meshes`` as ``(xmin, xmax, ymin, ymax, zmin,
     zmax)``; a safe unit cube when there are none."""
     combined = None
@@ -124,7 +124,7 @@ def _setup_scene(plotter, bounds):
         (0, 0, 1),
     ]
 
-    def _view(direction):
+    def _set_view(direction):
         positions = {
             'front':  ((center[0], center[1] - distance, center[2]), (0, 0, 1)),
             'back':   ((center[0], center[1] + distance, center[2]), (0, 0, 1)),
@@ -139,12 +139,12 @@ def _setup_scene(plotter, bounds):
         plotter.camera_position = [pos, tuple(center), up]
         plotter.render()
 
-    plotter.add_key_event('f', lambda: _view('front'))
-    plotter.add_key_event('b', lambda: _view('back'))
-    plotter.add_key_event('l', lambda: _view('left'))
-    plotter.add_key_event('g', lambda: _view('right'))
-    plotter.add_key_event('t', lambda: _view('top'))
-    plotter.add_key_event('u', lambda: _view('bottom'))
-    plotter.add_key_event('i', lambda: _view('iso'))
+    plotter.add_key_event('f', lambda: _set_view('front'))
+    plotter.add_key_event('b', lambda: _set_view('back'))
+    plotter.add_key_event('l', lambda: _set_view('left'))
+    plotter.add_key_event('g', lambda: _set_view('right'))
+    plotter.add_key_event('t', lambda: _set_view('top'))
+    plotter.add_key_event('u', lambda: _set_view('bottom'))
+    plotter.add_key_event('i', lambda: _set_view('iso'))
 
     return center, distance

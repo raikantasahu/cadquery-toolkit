@@ -10,7 +10,7 @@ from gui.mesh_settings import (
     RESPONSE_ADD_LOCAL_EDGE, RESPONSE_PICK_CAP, MeshSettingsDialog,
     ask_mesh_settings,
 )
-from gui.refinements import mesh_settings_values, region_to_row
+from gui.refinements import build_mesh_settings_values, convert_region_to_row
 from model.tessellation import create_polydatas_per_part
 from qt_support import boxes, fake_viewer, select_model, window  # noqa: F401
 
@@ -115,11 +115,11 @@ def test_values_match_the_shared_builder(make_dialog):
     d.extrude_check.setChecked(True)
     d.layers_spin.setValue(3)
     d.tabs.setCurrentIndex(2)
-    assert d.values('ok') == mesh_settings_values(
+    assert d.get_values('ok') == build_mesh_settings_values(
         action='ok', mesh_type='hex8', element_size=5.0, sag_enabled=False,
         sag_value=0.01, extrude_checked=True, num_layers=3,
-        rows=[region_to_row(VERTEX_REGION)], active_tab=2, cap_face_pid="F4")
-    assert d.values(None) is None
+        rows=[convert_region_to_row(VERTEX_REGION)], active_tab=2, cap_face_pid="F4")
+    assert d.get_values(None) is None
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -145,7 +145,7 @@ def test_remove_region(make_dialog):
     d.region_table.setCurrentCell(0, 0)
     d.remove_button.click()
     assert d.region_table.rowCount() == 1
-    assert d.values('ok')['refinements'] == [EDGE_REGION]
+    assert d.get_values('ok')['refinements'] == [EDGE_REGION]
 
 
 @pytest.mark.parametrize("code", [
@@ -168,7 +168,7 @@ def test_open_size_edit_survives_a_round_trip(make_dialog):
     table.editItem(table.item(0, 3))
     table.indexWidget(table.currentIndex()).setText("4.5")
     d.round_trip_buttons[RESPONSE_ADD_LOCAL].click()
-    assert d.values('add_local')['_all_refinements'][0]['radius'] == 4.5
+    assert d.get_values('add_local')['_all_refinements'][0]['radius'] == 4.5
 
 
 @pytest.mark.parametrize("result, action", [
@@ -189,7 +189,7 @@ def test_ask_mesh_settings_maps_the_result(monkeypatch, result, action):
 # ---- Create Mesh ----------------------------------------------------------------
 
 def _settings(action='ok', mesh_type='tet4', element_size=5.0, rows=()):
-    return mesh_settings_values(
+    return build_mesh_settings_values(
         action=action, mesh_type=mesh_type, element_size=element_size,
         sag_enabled=False, sag_value=0.01, extrude_checked=False, num_layers=1,
         rows=list(rows), active_tab=0, cap_face_pid=None)
@@ -260,7 +260,7 @@ def test_create_mesh_cancel(window, monkeypatch):
       'fine_size': 0.5, 'radius': 2.0}),
 ])
 def test_add_region_round_trip(window, monkeypatch, action, kind, title, region):
-    first = _settings(action=action, rows=[region_to_row(VERTEX_REGION)])
+    first = _settings(action=action, rows=[convert_region_to_row(VERTEX_REGION)])
     script = ScriptedSettings(first, None)
     picks = []
 

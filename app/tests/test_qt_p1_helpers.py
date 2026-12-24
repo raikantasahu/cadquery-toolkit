@@ -14,12 +14,12 @@ import pytest
 
 from gui.file_formats import (
     ALL_SUPPORTED, EXPORT_FILTERS, MESH_FILTERS, OPEN_FILTERS,
-    all_patterns, ensure_extension,
+    list_all_patterns, ensure_extension,
 )
-from gui.params import convert_value, type_name
+from gui.params import convert_value, get_type_name
 from gui.refinements import (
-    ROUND_TRIP_ACTIONS, mesh_settings_values, parse_positive, region_to_row,
-    row_to_region,
+    ROUND_TRIP_ACTIONS, build_mesh_settings_values, parse_positive, convert_region_to_row,
+    convert_row_to_region,
 )
 
 APP_DIR = Path(__file__).resolve().parent.parent
@@ -51,7 +51,7 @@ def test_helpers_import_without_a_gui_toolkit():
     (Union[int, str], str(Union[int, str])),
 ])
 def test_type_name(annotation, expected):
-    assert type_name(annotation) == expected
+    assert get_type_name(annotation) == expected
 
 
 @pytest.mark.parametrize("text, annotation, has_default, expected", [
@@ -103,8 +103,8 @@ def test_filter_tables():
         "JSON files (*.json)", "MeshData XML (*.xml)", "Gmsh mesh (*.msh)",
         "STEP files (*.step *.stp)"]
     assert ALL_SUPPORTED == "All supported formats"
-    assert all_patterns(EXPORT_FILTERS) == ["*.step", "*.stp", "*.json"]
-    assert all_patterns(MESH_FILTERS) == ["*.msh", "*.json"]   # no duplicates
+    assert list_all_patterns(EXPORT_FILTERS) == ["*.step", "*.stp", "*.json"]
+    assert list_all_patterns(MESH_FILTERS) == ["*.msh", "*.json"]   # no duplicates
 
 
 @pytest.mark.parametrize("entry", MESH_FILTERS + EXPORT_FILTERS + OPEN_FILTERS)
@@ -140,18 +140,18 @@ EDGE_REGION = {'scope': 'contact', 'edge_pid': 'E7',
 
 
 def test_region_rows_round_trip():
-    assert region_to_row(VERTEX_REGION) == [
+    assert convert_region_to_row(VERTEX_REGION) == [
         'local', 'V3', '0.5', '2', 'Vertex 1', 'vertex']
-    assert region_to_row(EDGE_REGION) == [
+    assert convert_region_to_row(EDGE_REGION) == [
         'contact', 'E7', '0.25', '1.5', 'Edge 2', 'edge']
     for region in (VERTEX_REGION, EDGE_REGION):
-        assert row_to_region(region_to_row(region)) == region
+        assert convert_row_to_region(convert_region_to_row(region)) == region
 
 
 def test_row_with_bad_size_is_dropped():
-    row = region_to_row(VERTEX_REGION)
+    row = convert_region_to_row(VERTEX_REGION)
     row[2] = "fine"
-    assert row_to_region(row) is None
+    assert convert_row_to_region(row) is None
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -164,11 +164,11 @@ def test_parse_positive(text, expected):
 
 def _values(action='ok', mesh_type='tet4', extrude_checked=False,
             sag_enabled=False, rows=None):
-    return mesh_settings_values(
+    return build_mesh_settings_values(
         action=action, mesh_type=mesh_type, element_size=5.0,
         sag_enabled=sag_enabled, sag_value=0.01,
         extrude_checked=extrude_checked, num_layers=3.0,
-        rows=rows if rows is not None else [region_to_row(VERTEX_REGION)],
+        rows=rows if rows is not None else [convert_region_to_row(VERTEX_REGION)],
         active_tab=1, cap_face_pid='F4')
 
 

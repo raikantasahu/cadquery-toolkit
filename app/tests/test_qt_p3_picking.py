@@ -128,7 +128,7 @@ def test_editor_rows(editor):
     assert editor.windowTitle() == "Edit Edge Selection"
     assert [table.horizontalHeaderItem(c).text() for c in range(2)] == [
         "Persistent ID", "Owner label"]
-    assert editor.picks() == PICKS
+    assert editor.get_picks() == PICKS
     assert not table.item(0, 0).flags() & Qt.ItemFlag.ItemIsEditable
     assert table.item(0, 1).flags() & Qt.ItemFlag.ItemIsEditable
 
@@ -136,15 +136,15 @@ def test_editor_rows(editor):
 def test_editor_rename_and_drop_empty(editor):
     editor.table.item(0, 1).setText("  Top  ")
     editor.table.item(1, 1).setText("   ")
-    assert editor.picks() == [("F0", "Top")]
+    assert editor.get_picks() == [("F0", "Top")]
 
 
 def test_editor_remove_selected_and_all(editor):
     editor.table.setCurrentCell(1, 0)
     editor.remove_button.click()
-    assert editor.picks() == PICKS[:1]
+    assert editor.get_picks() == PICKS[:1]
     editor.clear_button.click()
-    assert editor.picks() == []
+    assert editor.get_picks() == []
 
 
 def test_editor_commits_an_open_edit_on_ok(editor):
@@ -156,7 +156,7 @@ def test_editor_commits_an_open_edit_on_ok(editor):
     open_editor.setText("Typed but not committed")
     editor.accept()
     assert editor.result() == QDialog.DialogCode.Accepted
-    assert editor.picks()[0] == ("F0", "Typed but not committed")
+    assert editor.get_picks()[0] == ("F0", "Typed but not committed")
 
 
 @pytest.mark.parametrize("code, expected", [

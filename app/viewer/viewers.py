@@ -21,7 +21,7 @@ from .picking import (
 )
 from .scene import (
     _add_visibility_checkboxes,
-    _combined_bounds,
+    _compute_combined_bounds,
     _setup_scene,
 )
 
@@ -64,7 +64,7 @@ def show_pick_viewer(parts, title="Pick Faces", pick_state=None,
         )
         part_entries.append((label, actor, mesh))
 
-    _setup_scene(plotter, _combined_bounds(m for _label, m in parts))
+    _setup_scene(plotter, _compute_combined_bounds(m for _label, m in parts))
 
     # In vertex/edge mode, build the pickable entity actors per part (faces
     # become context only) BEFORE the checkboxes, so each checkbox toggles the
@@ -227,7 +227,7 @@ def _run_parts_viewer(parts, title, volumetric):
             )
         part_entries.append((label, actor, mesh))
 
-    _setup_scene(plotter, _combined_bounds(m for _label, m in parts))
+    _setup_scene(plotter, _compute_combined_bounds(m for _label, m in parts))
 
     if multi:
         _add_visibility_checkboxes(plotter, part_entries)

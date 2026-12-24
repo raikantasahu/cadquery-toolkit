@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt
 
 from gui.refinements import (
-    COL_FINE, COL_RADIUS, mesh_settings_values, parse_positive, region_to_row,
+    COL_FINE, COL_RADIUS, build_mesh_settings_values, parse_positive, convert_region_to_row,
 )
 from gui.selection_editor import EditableTable
 
@@ -53,7 +53,7 @@ _COLUMNS = (
 )
 
 
-def _labeled_row(parent_layout, label_text):
+def _add_labeled_row(parent_layout, label_text):
     """A horizontal row with a fixed-width label; returns (row widget, layout)."""
     row = QWidget()
     layout = QHBoxLayout(row)
@@ -66,7 +66,7 @@ def _labeled_row(parent_layout, label_text):
     return row, layout
 
 
-def _double_spin(lower, upper, step, decimals, value):
+def _build_double_spin(lower, upper, step, decimals, value):
     spin = QDoubleSpinBox()
     spin.setRange(lower, upper)
     spin.setSingleStep(step)
@@ -79,7 +79,7 @@ class RegionTable(EditableTable):
     """Refinement regions: Scope and Anchor read-only, sizes editable.
 
     ``rows`` holds every region's six string cells (see
-    ``gui.refinements.region_to_row``); the table shows four of them. An edit
+    ``gui.refinements.convert_region_to_row``); the table shows four of them. An edit
     that isn't a positive number is rejected and the prior value restored.
     """
 
@@ -97,8 +97,8 @@ class RegionTable(EditableTable):
             "only that part; 'contact' refines every part meeting at the anchor "
             "(an edge refines along its whole length — e.g. a contact line).")
         for region in refinements:
-            self.add_row(region_to_row(region))
-        self.itemChanged.connect(self._on_item_changed)
+            self.add_row(convert_region_to_row(region))
+        self.itemChanged.connect(self._handle_item_changed)
 
     def add_row(self, row) -> None:
         self.blockSignals(True)
@@ -118,7 +118,7 @@ class RegionTable(EditableTable):
             self.removeRow(index)
             del self.rows[index]
 
-    def _on_item_changed(self, item) -> None:
+    def _handle_item_changed(self, item) -> None:
         field = _COLUMNS[item.column()][1]
         row = self.rows[item.row()]
         normalized = parse_positive(item.text())
@@ -130,7 +130,7 @@ class RegionTable(EditableTable):
 
 
 class MeshSettingsDialog(QDialog):
-    """The Create Mesh dialog. Run it with ``exec()``, then read ``values()``."""
+    """The Create Mesh dialog. Run it with ``exec()``, then read ``get_values()``."""
 
     def __init__(self, parent=None, cap_face_pid=None, refinements=None,
                  initial=None):
@@ -177,7 +177,7 @@ class MeshSettingsDialog(QDialog):
         self.tabs.setCurrentIndex(
             restore_tab if restore_tab and restore_tab > 0 else 0)
 
-    def _page(self, title):
+    def _add_page(self, title):
         page = QWidget()
         box = QVBoxLayout(page)
         box.setContentsMargins(12, 12, 12, 12)
@@ -186,9 +186,9 @@ class MeshSettingsDialog(QDialog):
         return page, box
 
     def _build_general(self, initial):
-        _page, box = self._page("General")
+        _page, box = self._add_page("General")
 
-        _row, row = _labeled_row(box, "Mesh Type:")
+        _row, row = _add_labeled_row(box, "Mesh Type:")
         self.mesh_type_combo = QComboBox()
         self.mesh_type_combo.addItems(MESH_TYPES)
         mesh_type = initial.get('mesh_type')
@@ -196,19 +196,19 @@ class MeshSettingsDialog(QDialog):
             MESH_TYPES.index(mesh_type) if mesh_type in MESH_TYPES else 0)
         row.addWidget(self.mesh_type_combo, 1)
 
-        _row, row = _labeled_row(box, "Element Size:")
-        self.element_size_spin = _double_spin(
+        _row, row = _add_labeled_row(box, "Element Size:")
+        self.element_size_spin = _build_double_spin(
             0.01, 1000.0, 0.5, 2, initial.get('element_size', 5.0))
         row.addWidget(self.element_size_spin, 1)
 
-        _row, row = _labeled_row(box, "Sag Tolerance:")
+        _row, row = _add_labeled_row(box, "Sag Tolerance:")
         self.sag_check = QCheckBox()
         self.sag_check.setToolTip(
             "Refine curved faces so the chord sag stays below this fraction "
             "of the radius (S = δ/R). Leave unchecked to disable.")
         self.sag_check.setChecked(bool(initial.get('sag_enabled', False)))
         row.addWidget(self.sag_check)
-        self.sag_spin = _double_spin(
+        self.sag_spin = _build_double_spin(
             0.0001, 1.0, 0.001, 4, initial.get('sag_value', 0.01))
         self.sag_spin.setEnabled(self.sag_check.isChecked())
         self.sag_check.toggled.connect(self.sag_spin.setEnabled)
@@ -217,7 +217,7 @@ class MeshSettingsDialog(QDialog):
         box.addStretch(1)
 
     def _build_refinement(self, refinements):
-        self.refine_page, box = self._page("Refinement")
+        self.refine_page, box = self._add_page("Refinement")
         hint = QLabel(
             "<small>Fine mesh near a vertex or along an edge, coarse away. Add "
             "regions, then edit Fine Size / Refine Radius inline.</small>")
@@ -240,7 +240,7 @@ class MeshSettingsDialog(QDialog):
                 ("Add Contact Edge…",
                  "Pick an edge (e.g. a contact line); refine every part along it",
                  RESPONSE_ADD_CONTACT_EDGE)):
-            row.addWidget(self._round_trip_button(text, tip, code))
+            row.addWidget(self._build_round_trip_button(text, tip, code))
         self.remove_button = QPushButton("Remove")
         self.remove_button.setAutoDefault(False)
         self.remove_button.clicked.connect(self.region_table.remove_current)
@@ -249,7 +249,7 @@ class MeshSettingsDialog(QDialog):
         box.addLayout(row)
 
     def _build_extruded_hex(self, initial):
-        _page, box = self._page("Extruded Hex")
+        _page, box = self._add_page("Extruded Hex")
         self.extrude_check = QCheckBox("Extruded hex (extrude a cap face)")
         self.extrude_check.setToolTip(
             "Build structured hex8 by quad-meshing a cap face and extruding it "
@@ -258,14 +258,14 @@ class MeshSettingsDialog(QDialog):
         self.extrude_check.setChecked(bool(initial.get('extrude_enabled', False)))
         box.addWidget(self.extrude_check)
 
-        self.cap_row, row = _labeled_row(box, "Cap Face:")
+        self.cap_row, row = _add_labeled_row(box, "Cap Face:")
         self.cap_value = QLabel(self._cap_face_pid or "(none)")
         row.addWidget(self.cap_value, 1)
-        self.pick_cap_button = self._round_trip_button(
+        self.pick_cap_button = self._build_round_trip_button(
             "Pick…", "Pick the cap face in the 3D viewer", RESPONSE_PICK_CAP)
         row.addWidget(self.pick_cap_button)
 
-        self.layers_row, row = _labeled_row(box, "Layers:")
+        self.layers_row, row = _add_labeled_row(box, "Layers:")
         self.layers_spin = QSpinBox()
         self.layers_spin.setRange(1, 1000)
         self.layers_spin.setValue(int(initial.get('num_layers', 1)))
@@ -273,7 +273,7 @@ class MeshSettingsDialog(QDialog):
 
         box.addStretch(1)
 
-    def _round_trip_button(self, text, tip, code) -> QPushButton:
+    def _build_round_trip_button(self, text, tip, code) -> QPushButton:
         """A button that closes the dialog with ``code`` for the caller to act
         on (run a picker) and reopen."""
         button = QPushButton(text)
@@ -297,9 +297,9 @@ class MeshSettingsDialog(QDialog):
         self.region_table.commit_open_editor()
         super().done(result)
 
-    def values(self, action):
+    def get_values(self, action):
         """The result dict for ``action`` (None → cancelled → None)."""
-        return mesh_settings_values(
+        return build_mesh_settings_values(
             action=action,
             mesh_type=self.mesh_type_combo.currentText(),
             element_size=self.element_size_spin.value(),
@@ -334,4 +334,4 @@ def ask_mesh_settings(parent, cap_face_pid=None, refinements=None, initial=None)
     dialog = MeshSettingsDialog(parent, cap_face_pid=cap_face_pid,
                                 refinements=refinements, initial=initial)
     result = dialog.exec()
-    return dialog.values(_ACTION_FOR_RESULT.get(result))
+    return dialog.get_values(_ACTION_FOR_RESULT.get(result))

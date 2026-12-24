@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QLineEdit, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from gui.params import convert_value, type_name
+from gui.params import convert_value, get_type_name
 
 
 def make_view_model_button(on_clicked) -> QPushButton:
@@ -124,7 +124,7 @@ class ModelBuilder(QWidget):
         self.function_combo.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.function_combo.currentIndexChanged.connect(
-            self._on_function_changed)
+            self._handle_function_changed)
         selection_row.addWidget(self.function_combo, 1)
         layout.addLayout(selection_row)
 
@@ -143,7 +143,7 @@ class ModelBuilder(QWidget):
         self.params_scroll.setWidgetResizable(True)
         self.params_scroll.setMinimumHeight(200)
         self.params_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self._new_params_grid()
+        self._reset_params_grid()
         layout.addWidget(self.params_scroll, 1)
 
         # Action buttons
@@ -154,7 +154,7 @@ class ModelBuilder(QWidget):
         button_row.addStretch(1)
 
         # View Model button (shared factory — see StepImportPanel)
-        self.view_button = make_view_model_button(self._on_view_clicked)
+        self.view_button = make_view_model_button(self._handle_view_clicked)
         button_row.addWidget(self.view_button)
 
         # Clear button
@@ -166,7 +166,7 @@ class ModelBuilder(QWidget):
         button_row.addStretch(1)
         layout.addLayout(button_row)
 
-    def _new_params_grid(self) -> QGridLayout:
+    def _reset_params_grid(self) -> QGridLayout:
         """Replace the parameter area with an empty grid and return it.
 
         ``QScrollArea.setWidget`` deletes the previous inner widget, which
@@ -182,7 +182,7 @@ class ModelBuilder(QWidget):
         self.param_entries.clear()
         return grid
 
-    def _on_function_changed(self, _index: int) -> None:
+    def _handle_function_changed(self, _index: int) -> None:
         """Handle model type selection"""
         func_name = self.get_selected_model_name()
         self.model_type_changed.emit(func_name or "")
@@ -196,13 +196,13 @@ class ModelBuilder(QWidget):
         self.description_label.setText(doc.split('\n')[0] if doc else "")
 
         # Create parameter inputs
-        grid = self._new_params_grid()
+        grid = self._reset_params_grid()
         sig = inspect.signature(func)
 
         if sig.parameters:
             row = 0
             for param_name, param in sig.parameters.items():
-                shown_type = type_name(param.annotation)
+                shown_type = get_type_name(param.annotation)
 
                 label_text = f"{param_name} ({shown_type}):" if shown_type else f"{param_name}:"
                 grid.addWidget(QLabel(label_text), row, 0)
@@ -218,7 +218,7 @@ class ModelBuilder(QWidget):
 
                 # Enter triggers View; edits (after the default is set) are
                 # parameter changes.
-                entry.returnPressed.connect(self._on_view_clicked)
+                entry.returnPressed.connect(self._handle_view_clicked)
                 entry.textChanged.connect(
                     lambda _text: self.params_changed.emit())
 
@@ -284,7 +284,7 @@ class ModelBuilder(QWidget):
             self._emit_status(f"Build error: {str(e)}")
             return False
 
-    def _on_view_clicked(self) -> None:
+    def _handle_view_clicked(self) -> None:
         """Handle View Model button click"""
         if self._build_model():
             self.view_requested.emit(self.current_model)
@@ -301,7 +301,7 @@ class ModelBuilder(QWidget):
         """Clear the form and reset state"""
         self.function_combo.setCurrentIndex(-1)
         self.description_label.setText("")
-        self._new_params_grid()
+        self._reset_params_grid()
 
         self.current_model = None
         self.current_build_params = {}
@@ -318,7 +318,7 @@ class ModelBuilder(QWidget):
         """Trigger the View action programmatically (equivalent to clicking
         the View Model button). Builds the model and, on success, emits
         ``view_requested``."""
-        self._on_view_clicked()
+        self._handle_view_clicked()
 
     def set_controls_enabled(self, enabled: bool) -> None:
         """Enable or disable all controls"""

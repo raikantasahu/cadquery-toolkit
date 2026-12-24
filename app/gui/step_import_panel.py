@@ -53,7 +53,7 @@ class StepImportPanel(QWidget):
 
         row = QHBoxLayout()
         self._import_btn = QPushButton("Import STEP…")
-        self._import_btn.clicked.connect(self._on_import_clicked)
+        self._import_btn.clicked.connect(self._handle_import_clicked)
         row.addWidget(self._import_btn)
         row.addStretch(1)
         layout.addLayout(row)
@@ -105,7 +105,7 @@ class StepImportPanel(QWidget):
         self._view_btn.setEnabled(enabled and self._model is not None)
 
     # ---- import ----
-    def _on_import_clicked(self) -> None:
+    def _handle_import_clicked(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self, "Import STEP", self._last_dir or "", STEP_FILTER)
         if path:
