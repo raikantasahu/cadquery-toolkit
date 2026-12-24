@@ -15,7 +15,7 @@ import pytest
 
 from helpers import cadmodeldata, gmsh_session
 from mesher.resolver import EntityResolutionError, GeometricResolver
-from model.tessellation import anchor_for_pick, create_polydatas_per_part
+from model.tessellation import find_anchor_for_pick, create_polydatas_per_part
 
 # The line-contact assembly's contact line sits at x=0, z=-cylinder_radius.
 _CONTACT_RADIUS = 10.0
@@ -43,7 +43,7 @@ def test_referenced_edges_resolve_to_matching_curves(fixtures):
         r = GeometricResolver()
         contact_pids = []
         for pid in pids:
-            a = anchor_for_pick(md, pid)
+            a = find_anchor_for_pick(md, pid)
             assert a and a["kind"] == "edge"
             tags = r.resolve_edge(a["samples"])
             assert tags, pid

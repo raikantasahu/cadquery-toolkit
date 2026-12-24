@@ -23,12 +23,12 @@ def _first_face_pid(md):
 def test_imported_step_meshes_and_owner_attaches(fixtures, tmp_path):
     # Read a STEP file (a part) the same way the GUI panel will, then drive the
     # core exactly as a built model would — locks the param-less
-    # part_to_modeldata(parameters=None) path.
+    # convert_part_to_modeldata(parameters=None) path.
     model = step_importer.read(fixtures["hemisphere"]["step"])
     core = AppCore()
     core.set_model(model, "hemi-imported")
 
-    md = core.model_data()
+    md = core.get_model_data()
     face_pid = _first_face_pid(md)
     assert face_pid, "imported part should expose F# face PIDs"
     core.set_face_owners([(face_pid, "imported-face")])
@@ -50,6 +50,6 @@ def test_real_external_step_reads_and_converts(nist_dir):
         os.path.join(nist_dir, "nist_ctc_01_asme1_ap242-e1.stp"))
     core = AppCore()
     core.set_model(model, "ctc_01")
-    md = core.model_data()
+    md = core.get_model_data()
     faces = sum(len(m.get("faceList") or []) for m in md["models"])
     assert faces > 0

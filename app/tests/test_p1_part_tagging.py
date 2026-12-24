@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from mesher import create_mesh, save_mesh_meshdata_json
-from mesher.meshdata_reader import meshdata_to_pyvista
+from mesher.meshdata_reader import convert_meshdata_to_pyvista
 from model.tessellation import enumerate_part_labels
 
 from helpers import cadmodeldata
@@ -42,7 +42,7 @@ def _assert_partition(grid):
     assert (counts > 0).all(), "every part must own at least one cell"
 
 
-# ── live path: gmsh_to_pyvista via GmshMesher.get_pyvista_mesh ───────────────
+# ── live path: convert_gmsh_to_pyvista via GmshMesher.get_pyvista_mesh ───────────────
 
 def _mesh_grid(model, part_labels=None):
     mesher, _ = create_mesh(model, "tet4", 5.0)
@@ -87,7 +87,7 @@ def test_live_no_labels_synthesizes(fixtures):
     assert _labels(grid) == ["Part 1", "Part 2", "Part 3"]
 
 
-# ── loaded path: meshdata_to_pyvista ────────────────────────────────────────
+# ── loaded path: convert_meshdata_to_pyvista ────────────────────────────────────────
 
 def test_loaded_assembly_tagged_by_owner(fixtures, tmp_path):
     """F-loaded-assembly: save the assembly mesh, reload it, and confirm cells
@@ -102,7 +102,7 @@ def test_loaded_assembly_tagged_by_owner(fixtures, tmp_path):
 
     with open(out, encoding="utf-8") as f:
         data = json.load(f)
-    grid = meshdata_to_pyvista(data)
+    grid = convert_meshdata_to_pyvista(data)
 
     assert len(_labels(grid)) == 3  # 3 distinct fragment owners (one per volume)
     _assert_partition(grid)

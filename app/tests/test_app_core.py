@@ -27,9 +27,9 @@ def _first_pids(md):
 def test_set_model_then_model_data(fixtures):
     core = AppCore()
     core.set_model(fixtures["hertz"]["model"], "hertz")
-    assert all(c > 0 for c in cad_counts(core.model_data()))
+    assert all(c > 0 for c in cad_counts(core.get_model_data()))
     # cached: second call returns the same object
-    assert core.model_data() is core.model_data()
+    assert core.get_model_data() is core.get_model_data()
 
 
 def test_set_model_short_circuits_on_unchanged_reset(fixtures):
@@ -39,33 +39,33 @@ def test_set_model_short_circuits_on_unchanged_reset(fixtures):
     core = AppCore()
     model = fixtures["hertz"]["model"]
     core.set_model(model, "hertz")
-    md = core.model_data()
+    md = core.get_model_data()
 
     # Same object + same name: cache survives (no rebuild).
     core.set_model(model, "hertz")
-    assert core.model_data() is md
+    assert core.get_model_data() is md
 
     # A changed name is a real change: cache is rebuilt.
     core.set_model(model, "renamed")
-    assert core.model_data() is not md
+    assert core.get_model_data() is not md
 
     # A different model object: cache is rebuilt.
     other = fixtures["twocubes"]["model"]
-    rebuilt = core.model_data()
+    rebuilt = core.get_model_data()
     core.set_model(other, "twocubes")
-    assert core.model_data() is not rebuilt
+    assert core.get_model_data() is not rebuilt
 
 
 def test_build_model_from_registry():
     core = AppCore()
     core.build_model("hemisphere_sector", {}, kind="part")
-    assert core.model_data()["models"]
+    assert core.get_model_data()["models"]
 
 
 def test_no_model_raises():
     core = AppCore()
     with pytest.raises(AppError):
-        core.model_data()
+        core.get_model_data()
     with pytest.raises(AppError):
         core.mesh({"mesh_type": "tet4", "element_size": 8.0})
 
@@ -73,16 +73,16 @@ def test_no_model_raises():
 def test_anchors_resolve(fixtures):
     core = AppCore()
     core.set_model(fixtures["hertz"]["model"], "hertz")
-    face_pid, vtx_pid = _first_pids(core.model_data())
-    assert core.face_anchor(face_pid)["kind"] == "face"
-    coord, part_index = core.vertex_anchor(vtx_pid)
+    face_pid, vtx_pid = _first_pids(core.get_model_data())
+    assert core.find_face_anchor(face_pid)["kind"] == "face"
+    coord, part_index = core.find_vertex_anchor(vtx_pid)
     assert len(coord) == 3 and isinstance(part_index, int)
 
 
 def test_mesh_and_save_wires_owners(fixtures, tmp_path):
     core = AppCore()
     core.set_model(fixtures["hertz"]["model"], "hertz")
-    face_pid, vtx_pid = _first_pids(core.model_data())
+    face_pid, vtx_pid = _first_pids(core.get_model_data())
     core.set_face_owners([(face_pid, "myface")])
     core.set_vertex_owners([(vtx_pid, "myvertex")])
 

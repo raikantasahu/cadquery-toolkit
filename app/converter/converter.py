@@ -3,8 +3,8 @@ converter.converter - Public CadQuery → CADModelData conversion functions.
 
 Three entry points:
 
-    part_to_modeldata(cq_object, ...)     -> CADModelData (PART)
-    assembly_to_modeldata(cq_assembly, ...) -> CADModelData (ASSEMBLY)
+    convert_part_to_modeldata(cq_object, ...)     -> CADModelData (PART)
+    convert_assembly_to_modeldata(cq_assembly, ...) -> CADModelData (ASSEMBLY)
     to_modeldata(thing, ...)              -> CADModelData (type-dispatching)
 
 Internally, per-Part conversion uses the FreeCAD-bound geometry walker in
@@ -37,7 +37,7 @@ from ._freecad import _FreeCADShape, build_parameter_dicts
 # Helpers
 # ----------------------------------------------------------------------
 
-def _location_to_matrix(loc: cq.Location) -> List[float]:
+def _convert_location_to_matrix(loc: cq.Location) -> List[float]:
     """Convert a cq.Location to a 16-element row-major 4x4 affine matrix.
 
     Layout:
@@ -71,7 +71,7 @@ def _coerce_to_workplane_or_shape(obj: Any) -> Any:
 # Part conversion
 # ----------------------------------------------------------------------
 
-def part_to_modeldata(
+def convert_part_to_modeldata(
     cq_object: Any,
     name: str = "CadQuery Part",
     cad_name: str = "CadQuery",
@@ -159,7 +159,7 @@ def part_to_modeldata(
 # Assembly conversion
 # ----------------------------------------------------------------------
 
-def assembly_to_modeldata(
+def convert_assembly_to_modeldata(
     cq_assembly: cq.Assembly,
     cad_name: str = "CadQuery",
     length_unit: str = "mm",
@@ -199,7 +199,7 @@ def assembly_to_modeldata(
         key = id(child.obj)
         part = cache.get(key)
         if part is None:
-            part = part_to_modeldata(
+            part = convert_part_to_modeldata(
                 child.obj,
                 name=child.name or "part",
                 cad_name=cad_name,
@@ -211,7 +211,7 @@ def assembly_to_modeldata(
 
         components.append(
             Component(
-                TransformToParent=_location_to_matrix(child.loc),
+                TransformToParent=_convert_location_to_matrix(child.loc),
                 ChildModelData=part,
                 ComponentName=child.name or "part",
             )
@@ -234,7 +234,7 @@ def assembly_to_modeldata(
 # STEP-loaded model conversion
 # ----------------------------------------------------------------------
 
-def step_model_to_cadmodeldata(
+def convert_step_model_to_cadmodeldata(
     model: Union[cq.Assembly, cq.Workplane, cq.Shape],
     name: Optional[str] = None,
     cad_name: str = "STEP",
@@ -248,9 +248,9 @@ def step_model_to_cadmodeldata(
     The reading itself lives in `importer.step_importer.read(path)`; this
     function takes the in-memory result and dispatches by type:
 
-      - cq.Assembly  → assembly_to_modeldata (multi-model envelope with
+      - cq.Assembly  → convert_assembly_to_modeldata (multi-model envelope with
                        PART children + per-instance Components)
-      - cq.Workplane / cq.Shape → part_to_modeldata (single PART)
+      - cq.Workplane / cq.Shape → convert_part_to_modeldata (single PART)
 
     The defaults differ from `to_modeldata` in one place: `cad_name`
     defaults to `"STEP"` rather than `"CadQuery"`, reflecting that the
@@ -271,10 +271,10 @@ def step_model_to_cadmodeldata(
     if isinstance(model, cq.Assembly):
         if name:
             model.name = name
-        return assembly_to_modeldata(model, **units_kwargs)
+        return convert_assembly_to_modeldata(model, **units_kwargs)
 
     if isinstance(model, (cq.Workplane, cq.Shape)):
-        return part_to_modeldata(
+        return convert_part_to_modeldata(
             model,
             name=name or "part",
             **units_kwargs,
@@ -298,21 +298,21 @@ def to_modeldata(
     Convert any CadQuery thing (Assembly, Workplane, Shape) to a CADModelData.
 
     Dispatches by type:
-      - cq.Assembly → assembly_to_modeldata
-      - cq.Workplane / cq.Shape → part_to_modeldata
+      - cq.Assembly → convert_assembly_to_modeldata
+      - cq.Workplane / cq.Shape → convert_part_to_modeldata
 
     Keyword arguments are forwarded to the chosen function. Note that
     part-only kwargs (parameters, param_signature) are not accepted by
-    assembly_to_modeldata; pass them only when you know the input is a part.
+    convert_assembly_to_modeldata; pass them only when you know the input is a part.
 
-    For STEP-loaded models, prefer `step_model_to_cadmodeldata` — it has
+    For STEP-loaded models, prefer `convert_step_model_to_cadmodeldata` — it has
     STEP-flavored defaults (cad_name="STEP"). For STEP files on disk, read
     them first via `importer.step_importer.read(path)`.
     """
     if isinstance(thing, cq.Assembly):
-        return assembly_to_modeldata(thing, **kwargs)
+        return convert_assembly_to_modeldata(thing, **kwargs)
     if isinstance(thing, (cq.Workplane, cq.Shape)):
-        return part_to_modeldata(thing, **kwargs)
+        return convert_part_to_modeldata(thing, **kwargs)
     raise TypeError(
         f"Expected cq.Assembly, cq.Workplane, or cq.Shape, "
         f"got {type(thing).__name__}"

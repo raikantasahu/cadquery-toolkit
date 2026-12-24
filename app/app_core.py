@@ -14,7 +14,7 @@ from typing import Optional
 
 import cadquery as cq
 
-from converter import assembly_to_modeldata, part_to_modeldata
+from converter import convert_assembly_to_modeldata, convert_part_to_modeldata
 from exporter import cadmodeldata_exporter, step_exporter
 from mesher import (
     HAS_GMSH, create_mesh, save_mesh_json, save_mesh_meshdata_json,
@@ -22,7 +22,7 @@ from mesher import (
 )
 from mesher import save_mesh as _save_mesh_native
 from model.tessellation import (
-    anchor_for_pick, create_polydatas_per_part, enumerate_part_labels,
+    find_anchor_for_pick, create_polydatas_per_part, enumerate_part_labels,
 )
 from models.parts import get_all_parts
 from models.assemblies import get_all_assemblies
@@ -80,28 +80,28 @@ class AppCore:
         self.set_model(model, name, parameters=params or {},
                        param_signature=inspect.signature(fn))
 
-    def model_data(self) -> dict:
+    def get_model_data(self) -> dict:
         """CADModelData dict for the current model (cached). Raises on no model
         or a conversion failure."""
         if self._model is None:
             raise AppError("No model set.")
         if self._model_data is None:
             if isinstance(self._model, cq.Assembly):
-                md = assembly_to_modeldata(self._model)
+                md = convert_assembly_to_modeldata(self._model)
             else:
-                md = part_to_modeldata(
+                md = convert_part_to_modeldata(
                     self._model, name=self._name,
                     parameters=self._params, param_signature=self._sig)
             self._model_data = md.to_dict()
         return self._model_data
 
-    def part_labels(self):
+    def get_part_labels(self):
         """Ordered per-part labels for the current model — assembly child names
         (or the single part's name), one per solid in volume order. Tags the
         viewer mesh so an assembly's parts can be hidden/shown by name. Returns
         None when unavailable, so the viewer falls back to ``Part 1..N``."""
         try:
-            labels = enumerate_part_labels(self.model_data())
+            labels = enumerate_part_labels(self.get_model_data())
         except Exception:
             return None
         return labels or None
@@ -124,15 +124,15 @@ class AppCore:
     def set_edge_owners(self, items):
         self._edge_owners = list(items or [])
 
-    def selection_anchors(self):
+    def build_selection_anchors(self):
         """``(selections, entity_owners)`` for a MeshData save. Picked
         faces/vertices/edges become geometric resolver selections; per-part
         ``P{i}`` fragment owners stay legacy (part order is preserved)."""
-        md = self.model_data()
+        md = self.get_model_data()
         selections = []
         for pid, label in (self._face_owners + self._vertex_owners
                            + self._edge_owners):
-            anchor = anchor_for_pick(md, pid)
+            anchor = find_anchor_for_pick(md, pid)
             if anchor is None:
                 # A pick that no longer resolves (a stale/unknown PID after the
                 # model changed) is dropped — loudly, naming it, so a missing
@@ -152,20 +152,20 @@ class AppCore:
         return (selections or None), (entity_owners or None)
 
     # ---------- geometric anchors (also used by the GUI pickers) ----------
-    def face_anchor(self, pid):
+    def find_face_anchor(self, pid):
         """Geometric anchor for a picked face PID (or None)."""
-        return anchor_for_pick(self.model_data(), pid)
+        return find_anchor_for_pick(self.get_model_data(), pid)
 
-    def vertex_anchor(self, pid):
+    def find_vertex_anchor(self, pid):
         """Picked vertex PID -> ``(coord, part_index)`` (or None)."""
-        anchor = anchor_for_pick(self.model_data(), pid)
+        anchor = find_anchor_for_pick(self.get_model_data(), pid)
         if anchor and anchor.get("kind") == "vertex":
             return (anchor["at"], anchor["part"])
         return None
 
-    def edge_anchor(self, pid):
+    def find_edge_anchor(self, pid):
         """Picked edge PID -> sample points along the edge (or None)."""
-        anchor = anchor_for_pick(self.model_data(), pid)
+        anchor = find_anchor_for_pick(self.get_model_data(), pid)
         if anchor and anchor.get("kind") == "edge":
             return anchor["samples"]
         return None
@@ -196,7 +196,7 @@ class AppCore:
         cap_pid = ex.get("cap_face")
         if not cap_pid:
             raise AppError("Extruded hex needs a cap face.")
-        anchor = self.face_anchor(cap_pid)
+        anchor = self.find_face_anchor(cap_pid)
         if anchor is None:
             raise AppError(
                 "Could not resolve the cap face on the current model.")
@@ -209,7 +209,7 @@ class AppCore:
         for region in regions:
             scope = region["scope"]
             if region.get("edge_pid"):
-                samples = self.edge_anchor(region["edge_pid"])
+                samples = self.find_edge_anchor(region["edge_pid"])
                 if samples is None:
                     raise AppError(
                         f"Refinement edge {region['edge_pid']} could not be "
@@ -223,7 +223,7 @@ class AppCore:
                     part_index=region.get("part_index") if scope == "local"
                     else None))
                 continue
-            anchor = self.vertex_anchor(region["vertex_pid"])
+            anchor = self.find_vertex_anchor(region["vertex_pid"])
             if anchor is None:
                 raise AppError(
                     f"Refinement vertex {region['vertex_pid']} could not be "
@@ -238,7 +238,7 @@ class AppCore:
     def has_mesh(self) -> bool:
         return self._mesh is not None
 
-    def mesh_stats(self) -> Optional[dict]:
+    def get_mesh_stats(self) -> Optional[dict]:
         return self._stats
 
     @property
@@ -257,12 +257,12 @@ class AppCore:
             raise AppError("No mesh to save.")
         name = model_name or self._name or "model"
         if fmt == "meshdata_json":
-            selections, entity_owners = self.selection_anchors()
+            selections, entity_owners = self.build_selection_anchors()
             save_mesh_meshdata_json(
                 self._mesh, path, owner=name,
                 entity_owners=entity_owners, selections=selections)
         elif fmt == "meshdata_json_composite":
-            selections, entity_owners = self.selection_anchors()
+            selections, entity_owners = self.build_selection_anchors()
             save_mesh_composite_meshdata_json(
                 self._mesh, path, owner=name,
                 entity_owners=entity_owners, selections=selections)

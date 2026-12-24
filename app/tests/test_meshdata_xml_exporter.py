@@ -5,7 +5,7 @@ import cadquery as cq
 
 from mesher import (create_mesh, save_mesh_meshdata_json,
                     save_mesh_meshdata_xml)
-from mesher.meshdata_reader import meshdata_xml_to_dict
+from mesher.meshdata_reader import load_meshdata_xml
 
 
 def test_xml_coordinates_equal_json_coordinates(tmp_path):
@@ -21,4 +21,4 @@ def test_xml_coordinates_equal_json_coordinates(tmp_path):
 
     with open(md_json, encoding="utf-8") as f:
         json_nodes = json.load(f)["nodes"]
-    assert meshdata_xml_to_dict(md_xml)["nodes"] == json_nodes
+    assert load_meshdata_xml(md_xml)["nodes"] == json_nodes

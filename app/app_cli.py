@@ -34,7 +34,7 @@ import yaml
 
 from app_core import AppCore, AppError
 from meshconfig import parse_mesh_basics
-from model.tessellation import anchor_for_pick, create_polydatas_per_part
+from model.tessellation import find_anchor_for_pick, create_polydatas_per_part
 
 _EXT = {"meshdata_json": ".json", "meshdata_json_composite": ".json",
         "json": ".json", "msh": ".msh"}
@@ -62,7 +62,7 @@ def _parse_params(pairs, parser):
     return params
 
 
-def _mesh_config(mesh_cfg, error):
+def _build_mesh_config(mesh_cfg, error):
     """Translate the YAML mesh block into the core's config dict. Basics
     (type/size/sag) go through the shared parser; extrusion/refinements are
     PID-based (registry-model specific)."""
@@ -113,21 +113,21 @@ def _apply_owners(core, owners_cfg, parser):
 
 def _list_entities(core):
     """Print the model's CADModelData PIDs + geometry, for authoring configs."""
-    md = core.model_data()
+    md = core.get_model_data()
     import numpy as np
     for label, pd in create_polydatas_per_part(md, with_face_index=True):
         fd = pd.field_data
         print(f"\n# part: {label}")
         for pid in (str(v) for v in fd.get("vertex_pids", [])):
-            xyz = anchor_for_pick(md, pid)["at"]
+            xyz = find_anchor_for_pick(md, pid)["at"]
             print(f"  {pid}: at [{xyz[0]:.4g}, {xyz[1]:.4g}, {xyz[2]:.4g}]")
         for pid in (str(v) for v in fd.get("face_pids", [])):
-            a = anchor_for_pick(md, pid)
+            a = find_anchor_for_pick(md, pid)
             c = a["centroid"]
             print(f"  {pid}: centroid [{c[0]:.4g}, {c[1]:.4g}, {c[2]:.4g}]"
                   f"  area={a.get('area', 0):.4g}")
         for pid in (str(v) for v in fd.get("edge_pids", [])):
-            s = np.asarray(anchor_for_pick(md, pid)["samples"], dtype=float)
+            s = np.asarray(find_anchor_for_pick(md, pid)["samples"], dtype=float)
             c = s.mean(axis=0)
             print(f"  {pid}: near [{c[0]:.4g}, {c[1]:.4g}, {c[2]:.4g}]"
                   f"  ({len(s)} pts)")
@@ -168,7 +168,7 @@ def main(argv=None):
     out = args.output or (args.model + _EXT.get(output_format, ".msh"))
 
     _apply_owners(core, config.get("owners"), parser)
-    core_config = _mesh_config(config.get("mesh", {}), parser.error)
+    core_config = _build_mesh_config(config.get("mesh", {}), parser.error)
     try:
         stats = core.mesh(core_config)
         core.save_mesh(out, output_format, model_name=args.model)

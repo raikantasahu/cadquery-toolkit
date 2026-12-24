@@ -121,7 +121,7 @@ def _parse_container_key(owner_str: str) -> int:
     return int(m.group(1)) if m else 0
 
 
-def _newell_normal(face_nodes, pos):
+def _compute_newell_normal(face_nodes, pos):
     """Area-weighted face normal (Newell's method) for the given winding."""
     nx = ny = nz = 0.0
     k = len(face_nodes)
@@ -134,7 +134,7 @@ def _newell_normal(face_nodes, pos):
     return nx, ny, nz
 
 
-def _volume_adjacency(pos):
+def _build_volume_adjacency(pos):
     """Map each node -> volume-element indices on it, plus element centroids.
 
     A boundary face's parent volume element is the one shared by all its nodes;
@@ -172,14 +172,14 @@ def _make_owner_fn(entity_owners, owner_by_tag):
     map is correct across STEP sources; the legacy offset is not (see
     docs/plans/Geometric-Entity-Identification/).
     """
-    def _owner(dim, tag, default=None):
+    def _get_owner(dim, tag, default=None):
         if (dim, tag) in owner_by_tag:
             return owner_by_tag[(dim, tag)]
         return entity_owners.get(f"{_PID_LETTER[dim]}{tag - 1}", default)
-    return _owner
+    return _get_owner
 
 
-def _volume_owner(owner_fn, n, vol_tag):
+def _get_volume_owner(owner_fn, n, vol_tag):
     """Owner of the ``n``-th Gmsh volume (0-based ``getEntities(3)`` order).
 
     A volume without a mapping falls back to ``part_{n+1}``. The fragment
@@ -213,7 +213,7 @@ def _collect_fragments(owner_fn):
     fragments = []
     global_elem_id = 1
     for n, (_dim, vol_tag) in enumerate(gmsh.model.getEntities(dim=3)):
-        frag_owner = _volume_owner(owner_fn, n, vol_tag)
+        frag_owner = _get_volume_owner(owner_fn, n, vol_tag)
         elem_types, _, elem_node_tags = gmsh.model.mesh.getElements(3, vol_tag)
         for etype, enodes in zip(elem_types, elem_node_tags):
             type_name = GMSH_TO_ELEMENT_TYPE.get(int(etype))
@@ -272,7 +272,7 @@ def _orient_face_outward(face_nodes, npf, node_to_elems, vol_centroids, pos):
     if not common:
         return face_nodes, False
     cx, cy, cz = vol_centroids[next(iter(common))]
-    nx, ny, nz = _newell_normal(face_nodes, pos)
+    nx, ny, nz = _compute_newell_normal(face_nodes, pos)
     fcx = sum(pos[t][0] for t in face_nodes) / npf
     fcy = sum(pos[t][1] for t in face_nodes) / npf
     fcz = sum(pos[t][2] for t in face_nodes) / npf
@@ -305,7 +305,7 @@ def _collect_boundary_faces(pos):
     silently patched here. Only linear faces (3-node tri, 4-node quad) can be
     reversed by a plain winding flip; higher-order node ordering is untouched.
     """
-    node_to_elems, vol_centroids = _volume_adjacency(pos)
+    node_to_elems, vol_centroids = _build_volume_adjacency(pos)
     flipped_by_surface: Dict[int, int] = {}
     faces_per_surface: Dict[int, List[int]] = {}
     all_boundary_faces: List[BoundaryFace] = []
@@ -447,7 +447,7 @@ def _collect_with(owner_fn, mesh_id: int, owner: str) -> MeshData:
 def _collect_volume_parts(owner_fn) -> List[VolumePart]:
     """One VolumePart per Gmsh volume, in ``getEntities(dim=3)`` order.
 
-    The owner comes from :func:`_volume_owner`, like the fragment owner. With
+    The owner comes from :func:`_get_volume_owner`, like the fragment owner. With
     ``includeBoundary=True`` the node set also holds the nodes on the volume's
     surfaces, curves and points.
     """
@@ -457,7 +457,7 @@ def _collect_volume_parts(owner_fn) -> List[VolumePart]:
             3, vol_tag, includeBoundary=True)
         parts.append(VolumePart(
             tag=vol_tag,
-            owner=_volume_owner(owner_fn, n, vol_tag),
+            owner=_get_volume_owner(owner_fn, n, vol_tag),
             node_ids={int(t) for t in node_tags},
         ))
     return parts
@@ -558,7 +558,7 @@ def localize_ids(child: MeshData) -> MeshData:
     container node/edge/face ids) gets the new id. Container node ids are
     sorted again. Raises ValueError when a reference is not in the leaf.
     """
-    def _id_map(items):
+    def _build_id_map(items):
         return {item.id: i for i, item in enumerate(items, start=1)}
 
     def _remap(ids, id_map, kind, where):
@@ -570,9 +570,9 @@ def localize_ids(child: MeshData) -> MeshData:
                 f"refers to {kind} {e.args[0]}, which is not in the part."
             ) from None
 
-    node_map = _id_map(child.nodes)
-    edge_map = _id_map(child.boundary_edges)
-    face_map = _id_map(child.boundary_faces)
+    node_map = _build_id_map(child.nodes)
+    edge_map = _build_id_map(child.boundary_edges)
+    face_map = _build_id_map(child.boundary_faces)
 
     elem_id = 0
     fragments = []
@@ -635,7 +635,7 @@ def collect_composite(mesh_id: int = 1, owner: str = "model",
     parts = split_by_volume(data, _collect_volume_parts(owner_fn))
     parts = [localize_ids(part) for part in parts]
 
-    def _node(inst):
+    def _build_node(inst):
         if not inst.children:
             if inst.volume_index is None:
                 raise ValueError(
@@ -643,10 +643,10 @@ def collect_composite(mesh_id: int = 1, owner: str = "model",
                     "to the volumes (call match_volumes first).")
             return parts[inst.volume_index]
         return MeshDataTree(mesh_id=0, owner=inst.name,
-                            children=[_node(ch) for ch in inst.children])
+                            children=[_build_node(ch) for ch in inst.children])
 
     children = (list(parts) if tree is None
-                else [_node(ch) for ch in tree.children])
+                else [_build_node(ch) for ch in tree.children])
     root = MeshDataTree(mesh_id=mesh_id, owner=owner, children=children)
     _assign_mesh_ids(root, mesh_id)
     return root

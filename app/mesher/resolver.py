@@ -30,7 +30,7 @@ class EntityResolutionError(RuntimeError):
     failed the geometric self-check. Loud by design (Feature R6)."""
 
 
-def _dist(a, b):
+def _compute_distance(a, b):
     return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
 
 
@@ -85,7 +85,7 @@ class GeometricResolver:
 
     # ---------- resolution ----------
     def resolve_vertex(self, xyz, volume=None):
-        matches = self._near_coms(0, xyz)
+        matches = self._find_near_coms(0, xyz)
         if volume is not None:
             matches = [t for t in matches
                        if volume in self._pt_to_vols.get(t, set())]
@@ -96,10 +96,10 @@ class GeometricResolver:
         return sorted(matches)
 
     def resolve_edge(self, samples):
-        tol = self._sample_tol(samples)
-        sbox = self._expanded_box(samples, tol)
+        tol = self._get_sample_tol(samples)
+        sbox = self._build_expanded_box(samples, tol)
         cand = [e for e in self._index[1]
-                if self._box_overlaps(e["bbox"], sbox)]
+                if self._does_box_overlap(e["bbox"], sbox)]
         out = [e["tag"] for e in cand
                if self._projects_within(1, e["tag"], samples, tol)]
         if not out:
@@ -107,11 +107,11 @@ class GeometricResolver:
             # in projection"); fall back to centroid + length match.
             scen = tuple(sum(p[i] for p in samples) / len(samples)
                          for i in range(3))
-            slen = sum(_dist(samples[i], samples[i + 1])
+            slen = sum(_compute_distance(samples[i], samples[i + 1])
                        for i in range(len(samples) - 1))
             out = [e["tag"] for e in cand
-                   if _dist(e["com"], scen) <= tol
-                   and self._length_match(e["meas"], slen, tol)]
+                   if _compute_distance(e["com"], scen) <= tol
+                   and self._is_length_match(e["meas"], slen, tol)]
         if not out:
             raise EntityResolutionError(
                 f"no edge through samples near {tuple(samples[0])}")
@@ -121,39 +121,39 @@ class GeometricResolver:
                      facet_samples=None):
         # (a) the surface(s) common to the face's resolved boundary edges.
         if edge_anchors:
-            common = self._faces_from_edges(edge_anchors)
-            if common and self._meas_ok(2, common, area):
+            common = self._find_faces_from_edges(edge_anchors)
+            if common and self._is_meas_ok(2, common, area):
                 return sorted(common)
         # (b) centroid (+ area, + facet samples).
-        tol = self._tol_for(centroid)
+        tol = self._get_tol_for(centroid)
         cands = [e["tag"] for e in self._index[2]
-                 if _dist(e["com"], centroid) <= tol
-                 and (area is None or self._meas_ok(2, [e["tag"]], area))]
+                 if _compute_distance(e["com"], centroid) <= tol
+                 and (area is None or self._is_meas_ok(2, [e["tag"]], area))]
         if facet_samples:
-            ftol = self._sample_tol(facet_samples)
+            ftol = self._get_sample_tol(facet_samples)
             cands = [t for t in cands
                      if self._projects_within(2, t, facet_samples, ftol)]
         if not cands:
             raise EntityResolutionError(
                 f"no face near centroid {tuple(centroid)} (area={area})")
-        if area is not None and not self._meas_ok(2, cands, area):
+        if area is not None and not self._is_meas_ok(2, cands, area):
             raise EntityResolutionError(
                 f"matched face(s) {cands} extent disagrees with reference "
                 f"area {area} — possible merge/over-selection")
         return sorted(cands)
 
     def resolve_part(self, centroid, volume_measure=None):
-        tol = self._tol_for(centroid)
+        tol = self._get_tol_for(centroid)
         cands = [e["tag"] for e in self._index[3]
-                 if _dist(e["com"], centroid) <= tol
+                 if _compute_distance(e["com"], centroid) <= tol
                  and (volume_measure is None
-                      or self._meas_ok(3, [e["tag"]], volume_measure))]
+                      or self._is_meas_ok(3, [e["tag"]], volume_measure))]
         if not cands:
             raise EntityResolutionError(
                 f"no part near centroid {tuple(centroid)}")
         return sorted(cands)
 
-    def volumes_of_vertex(self, point_tag):
+    def find_volumes_of_vertex(self, point_tag):
         """Volume tags whose boundary includes the given gmsh point tag.
 
         Precomputed once (unlike a per-call getBoundary scan); used to confine a
@@ -209,27 +209,27 @@ class GeometricResolver:
         raise EntityResolutionError(f"unknown anchor kind {kind!r}")
 
     # ---------- helpers ----------
-    def _near_coms(self, dim, xyz):
+    def _find_near_coms(self, dim, xyz):
         """Tags whose centroid is within an adaptively grown tolerance of xyz."""
         tol = self._tol
         while tol <= self._tol_max:
             hits = [e["tag"] for e in self._index[dim]
-                    if _dist(e["com"], xyz) <= tol]
+                    if _compute_distance(e["com"], xyz) <= tol]
             if hits:
                 return hits
             tol *= 4.0
         return []
 
-    def _tol_for(self, xyz):
+    def _get_tol_for(self, xyz):
         tol = self._tol
         while tol <= self._tol_max:
-            if any(_dist(e["com"], xyz) <= tol for e in self._index[2]
-                   ) or any(_dist(e["com"], xyz) <= tol for e in self._index[3]):
+            if any(_compute_distance(e["com"], xyz) <= tol for e in self._index[2]
+                   ) or any(_compute_distance(e["com"], xyz) <= tol for e in self._index[3]):
                 return tol
             tol *= 4.0
         return self._tol_max
 
-    def _sample_tol(self, samples):
+    def _get_sample_tol(self, samples):
         return self._tol_max if len(samples) else self._tol
 
     def _measure(self, dim, tag):
@@ -238,7 +238,7 @@ class GeometricResolver:
                 return e["meas"]
         return 0.0
 
-    def _meas_ok(self, dim, tags, ref):
+    def _is_meas_ok(self, dim, tags, ref):
         if ref is None:
             return True
         total = sum(self._measure(dim, t) for t in tags)
@@ -247,7 +247,7 @@ class GeometricResolver:
         return _MEAS_LO <= total / ref <= _MEAS_HI
 
     @staticmethod
-    def _length_match(meas, slen, tol):
+    def _is_length_match(meas, slen, tol):
         if slen <= tol:
             return meas <= tol
         return _MEAS_LO <= meas / slen <= _MEAS_HI
@@ -256,12 +256,12 @@ class GeometricResolver:
     def _projects_within(dim, tag, pts, tol):
         try:
             return all(
-                _dist(gmsh.model.getClosestPoint(dim, tag, p)[0], p) <= tol
+                _compute_distance(gmsh.model.getClosestPoint(dim, tag, p)[0], p) <= tol
                 for p in pts)
         except Exception:
             return False
 
-    def _faces_from_edges(self, edge_anchors):
+    def _find_faces_from_edges(self, edge_anchors):
         surf_sets = []
         for ea in edge_anchors:
             try:
@@ -276,7 +276,7 @@ class GeometricResolver:
         return set.intersection(*surf_sets) if surf_sets else set()
 
     @staticmethod
-    def _expanded_box(points, pad):
+    def _build_expanded_box(points, pad):
         xs = [p[0] for p in points]
         ys = [p[1] for p in points]
         zs = [p[2] for p in points]
@@ -284,7 +284,7 @@ class GeometricResolver:
                 max(xs) + pad, max(ys) + pad, max(zs) + pad)
 
     @staticmethod
-    def _box_overlaps(bb, box):
+    def _does_box_overlap(bb, box):
         return (bb[0] <= box[3] and bb[3] >= box[0] and
                 bb[1] <= box[4] and bb[4] >= box[1] and
                 bb[2] <= box[5] and bb[5] >= box[2])

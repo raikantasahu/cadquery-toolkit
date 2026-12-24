@@ -15,16 +15,16 @@ import numpy as np
 import pyvista as pv
 from typing import Any, Dict, List, Optional
 
-from model.CADModelData import _ci_get
+from model.CADModelData import _get_case_insensitive
 
 logger = logging.getLogger(__name__)
 
 
 # ── Helpers for reading CAD_ModelData ────────────────────────────────────────
-# _ci_get (case-insensitive dict read) is shared with the schema module.
+# _get_case_insensitive (case-insensitive dict read) is shared with the schema module.
 
 
-def _identity_matrix() -> List[float]:
+def _build_identity_matrix() -> List[float]:
     return [
         1.0, 0.0, 0.0, 0.0,
         0.0, 1.0, 0.0, 0.0,
@@ -33,7 +33,7 @@ def _identity_matrix() -> List[float]:
     ]
 
 
-def _matmul4(a: List[float], b: List[float]) -> List[float]:
+def _multiply_matrix4(a: List[float], b: List[float]) -> List[float]:
     """Multiply two row-major 4x4 matrices given as flat 16-element lists."""
     A = np.asarray(a, dtype=np.float64).reshape(4, 4)
     B = np.asarray(b, dtype=np.float64).reshape(4, 4)
@@ -48,7 +48,7 @@ def _transform_points(points: np.ndarray, matrix: List[float]) -> np.ndarray:
     return points @ R.T + t
 
 
-def _edge_polyline(edge: Dict[str, Any], pid: str, part_label: str):
+def _build_edge_polyline(edge: Dict[str, Any], pid: str, part_label: str):
     """(k, 3) local-space points of one edge's discretized polyline, or None if
     the edge carries too few points to form a polyline.
 
@@ -56,7 +56,7 @@ def _edge_polyline(edge: Dict[str, Any], pid: str, part_label: str):
     (``vertexLocations``). A degenerate/empty edge is skipped *loudly* (naming
     the edge + part) rather than silently dropped — it would otherwise vanish
     from the picker with no trace (loud-safety-net convention)."""
-    vlocs = _ci_get(edge, "vertexLocations") or []
+    vlocs = _get_case_insensitive(edge, "vertexLocations") or []
     if len(vlocs) < 6 or len(vlocs) % 3 != 0:
         logger.warning(
             "edge %s on part %r has %d coordinate(s) (need a multiple of 3 and "
@@ -66,7 +66,7 @@ def _edge_polyline(edge: Dict[str, Any], pid: str, part_label: str):
     return np.asarray(vlocs, dtype=np.float64).reshape(-1, 3)
 
 
-def _edge_samples(points: np.ndarray, max_samples: int = 5) -> List[tuple]:
+def _sample_edge_points(points: np.ndarray, max_samples: int = 5) -> List[tuple]:
     """A few representative points along an edge polyline for the resolver:
     always both endpoints, plus evenly spaced interior points (deduped). Enough
     for ``resolve_edge``'s projection self-check on a curved edge, few enough to
@@ -96,8 +96,8 @@ def _emit_face(
     parent CAD face. ``face_index`` references a parallel list of
     persistent IDs maintained by the caller.
     """
-    vertex_locations = _ci_get(face, "vertexLocations") or []
-    connectivity = _ci_get(face, "connectivity") or []
+    vertex_locations = _get_case_insensitive(face, "vertexLocations") or []
+    connectivity = _get_case_insensitive(face, "connectivity") or []
 
     if not vertex_locations or not connectivity:
         return
@@ -121,7 +121,7 @@ def _emit_face(
     vertex_offset[0] += num_vertices
 
 
-def _iter_envelope(data: Dict[str, Any]):
+def _iterate_envelope(data: Dict[str, Any]):
     """Yield ``(model, component_name, world_transform)`` for every model in the
     CAD_ModelData envelope, DFS pre-order, composing parent transforms.
 
@@ -132,11 +132,11 @@ def _iter_envelope(data: Dict[str, Any]):
     create_polydata_from_model_data, enumerate_part_labels, and
     create_polydatas_per_part.
     """
-    models = _ci_get(data, "models")
+    models = _get_case_insensitive(data, "models")
     if not (isinstance(models, list) and models):
-        yield data, None, _identity_matrix()
+        yield data, None, _build_identity_matrix()
         return
-    root = int(_ci_get(data, "rootIndex", 0) or 0)
+    root = int(_get_case_insensitive(data, "rootIndex", 0) or 0)
     if not 0 <= root < len(models):
         raise ValueError(
             f"rootIndex {root} out of range (0..{len(models) - 1})")
@@ -146,26 +146,26 @@ def _iter_envelope(data: Dict[str, Any]):
             return
         visited = visited | {index}
         yield models[index], component_name, transform
-        for component in _ci_get(models[index], "childComponents") or []:
-            child = int(_ci_get(component, "childIndex", 0) or 0)
+        for component in _get_case_insensitive(models[index], "childComponents") or []:
+            child = int(_get_case_insensitive(component, "childIndex", 0) or 0)
             if not 0 <= child < len(models):
                 continue
-            local = (_ci_get(component, "transformToParent")
-                     or _identity_matrix())
-            yield from _walk(child, _matmul4(transform, local), visited,
-                             _ci_get(component, "componentName"))
+            local = (_get_case_insensitive(component, "transformToParent")
+                     or _build_identity_matrix())
+            yield from _walk(child, _multiply_matrix4(transform, local), visited,
+                             _get_case_insensitive(component, "componentName"))
 
-    yield from _walk(root, _identity_matrix(), set(), None)
+    yield from _walk(root, _build_identity_matrix(), set(), None)
 
 
-def _label_for(model: Dict[str, Any], component_name,
+def _build_label_for(model: Dict[str, Any], component_name,
                counts: Dict[str, int]) -> str:
     """Per-part display label with a ``#N`` suffix for repeated names. Prefer the
     per-instance component name (instanced parts share one model whose own name
     can't tell the instances apart)."""
     name = str(component_name
-               or _ci_get(model, "componentName")
-               or _ci_get(model, "modelName")
+               or _get_case_insensitive(model, "componentName")
+               or _get_case_insensitive(model, "modelName")
                or "part")
     counts[name] = counts.get(name, 0) + 1
     n = counts[name]
@@ -177,7 +177,7 @@ def _emit_part(model, transform, face_counter, vertex_counter, edge_counter,
     """Build one PolyData from a single model's faces (world space), or None if
     it has no geometry. ``face_counter``/``vertex_counter``/``edge_counter`` are
     boxed ints for global F#/V#/E# numbering across parts (traversal order)."""
-    face_list = _ci_get(model, "faceList") or []
+    face_list = _get_case_insensitive(model, "faceList") or []
     if not face_list:
         return None
 
@@ -210,8 +210,8 @@ def _emit_part(model, transform, face_counter, vertex_counter, edge_counter,
         # globally V# in the same traversal order as faces.
         vtx_pids: List[str] = []
         vtx_xyz: List[List[float]] = []
-        for vtx in _ci_get(model, "vertexList") or []:
-            loc = _ci_get(vtx, "location")
+        for vtx in _get_case_insensitive(model, "vertexList") or []:
+            loc = _get_case_insensitive(vtx, "location")
             if not loc or len(loc) != 3:
                 continue
             vtx_pids.append(f"V{vertex_counter[0]}")
@@ -228,14 +228,14 @@ def _emit_part(model, transform, face_counter, vertex_counter, edge_counter,
         # polylines are packed into one flat point buffer with a parallel
         # offsets array (start index per edge, length n_edges + 1) so each edge
         # slices out unambiguously: edge i is edge_points[offsets[i]:offsets[i+1]].
-        part_label = str(_ci_get(model, "componentName")
-                         or _ci_get(model, "modelName") or "part")
+        part_label = str(_get_case_insensitive(model, "componentName")
+                         or _get_case_insensitive(model, "modelName") or "part")
         edge_pids: List[str] = []
         edge_offsets: List[int] = [0]
         edge_xyz: List[List[float]] = []
-        for edge in _ci_get(model, "edgeList") or []:
+        for edge in _get_case_insensitive(model, "edgeList") or []:
             pid = f"E{edge_counter[0]}"
-            pts = _edge_polyline(edge, pid, part_label)
+            pts = _build_edge_polyline(edge, pid, part_label)
             if pts is None:
                 continue
             edge_counter[0] += 1
@@ -287,11 +287,11 @@ def create_polydata_from_model_data(
     cell_face_index: Optional[List[int]] = [] if with_face_index else None
     face_pids: Optional[List[str]] = [] if with_face_index else None
 
-    for model, _component_name, transform in _iter_envelope(data):
-        for face in _ci_get(model, "faceList") or []:
+    for model, _component_name, transform in _iterate_envelope(data):
+        for face in _get_case_insensitive(model, "faceList") or []:
             face_index = -1
             if face_pids is not None:
-                pid = _ci_get(face, "persistentID")
+                pid = _get_case_insensitive(face, "persistentID")
                 face_index = len(face_pids)
                 face_pids.append(
                     str(pid) if pid is not None else f"_{face_index}")
@@ -327,9 +327,9 @@ def enumerate_part_labels(data: Dict[str, Any]) -> List[str]:
     """
     labels: List[str] = []
     counts: Dict[str, int] = {}
-    for model, component_name, _transform in _iter_envelope(data):
-        if _ci_get(model, "faceList"):
-            labels.append(_label_for(model, component_name, counts))
+    for model, component_name, _transform in _iterate_envelope(data):
+        if _get_case_insensitive(model, "faceList"):
+            labels.append(_build_label_for(model, component_name, counts))
     return labels
 
 
@@ -365,11 +365,11 @@ def create_polydatas_per_part(
     vertex_counter = [0]
     edge_counter = [0]
 
-    for model, component_name, transform in _iter_envelope(data):
+    for model, component_name, transform in _iterate_envelope(data):
         mesh = _emit_part(model, transform, face_counter, vertex_counter,
                           edge_counter, with_face_index)
         if mesh is not None:
-            parts.append((_label_for(model, component_name, counts), mesh))
+            parts.append((_build_label_for(model, component_name, counts), mesh))
 
     if not parts:
         raise ValueError("No valid geometry found in data")
@@ -377,7 +377,7 @@ def create_polydatas_per_part(
     return parts
 
 
-def anchor_for_pick(data: Dict[str, Any], pid: str):
+def find_anchor_for_pick(data: Dict[str, Any], pid: str):
     """Geometric anchor for a picked entity PID, for the geometric resolver.
 
     Bridges the GUI picker / CLI listing (which return ``F#``/``V#``/``E#``
@@ -423,11 +423,11 @@ def anchor_for_pick(data: Dict[str, Any], pid: str):
                 pts = np.asarray(fd["edge_points"]).reshape(-1, 3)
                 offs = np.asarray(fd["edge_offsets"])
                 polyline = pts[offs[i]:offs[i + 1]]
-                return {"kind": "edge", "samples": _edge_samples(polyline)}
+                return {"kind": "edge", "samples": _sample_edge_points(polyline)}
     return None
 
 
-def edge_lines_polydata(edge_points, edge_offsets, edge_pids) -> pv.PolyData:
+def build_edge_lines_polydata(edge_points, edge_offsets, edge_pids) -> pv.PolyData:
     """Pickable line PolyData from the flat edge buffers ``_emit_part`` surfaces.
 
     One VTK polyline cell per edge, tagged with ``cell_data["edge_index"]`` (the

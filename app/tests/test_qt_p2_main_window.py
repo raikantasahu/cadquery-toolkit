@@ -173,7 +173,7 @@ def test_view_conversion_failure_is_reported(window, fake_viewer, monkeypatch):
     def broken():
         raise RuntimeError("tessellation failed")
 
-    monkeypatch.setattr(window._core, "model_data", broken)
+    monkeypatch.setattr(window._core, "get_model_data", broken)
     window.action_view.trigger()
     assert fake_viewer.calls == []
     assert window.boxes["error"] == [

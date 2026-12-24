@@ -61,13 +61,13 @@ class Leaf:
     shape: object   # TopoDS_Shape, located
 
 
-def model_leaves(cq_object) -> List[Leaf]:
+def list_model_leaves(cq_object) -> List[Leaf]:
     """The parts of the model in depth-first order (the composite leaf order)."""
     if isinstance(cq_object, cq.Assembly):
         leaves: List[Leaf] = []
         _collect(cq_object, cq_object.loc, (), leaves)
         return leaves
-    return [Leaf((), _shape(cq_object).wrapped)]
+    return [Leaf((), _get_shape(cq_object).wrapped)]
 
 
 def _collect(asm, loc, path, leaves):
@@ -76,19 +76,19 @@ def _collect(asm, loc, path, leaves):
     # gives no Part that path, so the shape is meshed with no owner, as the
     # STEP export of the assembly did.
     if asm.obj is not None:
-        leaves.append(Leaf(path, _shape(asm.obj).moved(loc).wrapped))
+        leaves.append(Leaf(path, _get_shape(asm.obj).moved(loc).wrapped))
     for i, child in enumerate(asm.children):
         _collect(child, loc * child.loc, path + (i,), leaves)
 
 
-def _shape(obj):
+def _get_shape(obj):
     if isinstance(obj, cq.Workplane):
         vals = [v for v in obj.vals() if isinstance(v, cq.Shape)]
         return vals[0] if len(vals) == 1 else cq.Compound.makeCompound(vals)
     return obj
 
 
-def compound_of(leaves: List[Leaf]):
+def build_compound(leaves: List[Leaf]):
     """One OCC compound of all parts, in the order that Gmsh numbers it.
 
     Gmsh numbers the solids (and their faces, edges and vertices) first, then
@@ -131,7 +131,7 @@ def build_owner_map(owners: List[IdentityOwner], leaves: List[Leaf],
     """
     by_path = {leaf.path: leaf for leaf in leaves}
     whole = _maps(compound)
-    tol = _TOL * _model_size()
+    tol = _TOL * _get_model_size()
     local_cache: Dict[Tuple[int, ...], list] = {}
     vertex_tags: Dict[Tuple[int, ...], Dict[int, int]] = {}
     result: Dict[Tuple[int, int], str] = {}
@@ -153,7 +153,7 @@ def build_owner_map(owners: List[IdentityOwner], leaves: List[Leaf],
         what = f"owner {entry.owner!r} (part {list(entry.part)}"
         if entry.id is None:
             for i in range(1, local[3].Extent() + 1):
-                tag = _tag(whole, 3, local[3].FindKey(i), what + ")")
+                tag = _find_tag(whole, 3, local[3].FindKey(i), what + ")")
                 _check(3, local[3].FindKey(i), tag, tol, what + ")")
                 add((3, tag), entry.owner, f"volume {tag}")
             continue
@@ -166,18 +166,18 @@ def build_owner_map(owners: List[IdentityOwner], leaves: List[Leaf],
         shape = local[dim].FindKey(index + 1)
         if dim == 0:
             if not vertex_tags:
-                vertex_tags.update(_vertex_tags(leaves, whole))
+                vertex_tags.update(_find_vertex_tags(leaves, whole))
             tag = vertex_tags[leaf.path].get(index + 1)
             if tag is None:
-                tag = _tag(whole, 0, shape, what)
+                tag = _find_tag(whole, 0, shape, what)
         else:
-            tag = _tag(whole, dim, shape, what)
+            tag = _find_tag(whole, dim, shape, what)
         _check(dim, shape, tag, tol, what)
         add((dim, tag), entry.owner, f"Gmsh entity ({dim}, {tag})")
     return result
 
 
-def part_volumes(leaves: List[Leaf], compound) -> Dict[Tuple[int, ...], List[int]]:
+def find_part_volumes(leaves: List[Leaf], compound) -> Dict[Tuple[int, ...], List[int]]:
     """Part path -> the Gmsh volume tags of the part."""
     whole = TopTools_IndexedMapOfShape()
     TopExp.MapShapes_s(compound, TopAbs_SOLID, whole)
@@ -207,14 +207,14 @@ def _maps(shape):
     return maps
 
 
-def _tag(whole, dim, shape, what):
+def _find_tag(whole, dim, shape, what):
     tag = whole[dim].FindIndex(shape)
     if tag == 0:
         raise IdentityOwnerError(f"{what}: the entity is not in the model.")
     return tag
 
 
-def _vertex_tags(leaves, whole) -> Dict[Tuple[int, ...], Dict[int, int]]:
+def _find_vertex_tags(leaves, whole) -> Dict[Tuple[int, ...], Dict[int, int]]:
     """Part path -> (local vertex index -> Gmsh vertex tag).
 
     A vertex maps through the first or last vertex of an edge that holds it.
@@ -240,7 +240,7 @@ def _vertex_tags(leaves, whole) -> Dict[Tuple[int, ...], Dict[int, int]]:
     return result
 
 
-def _model_size():
+def _get_model_size():
     x0, y0, z0, x1, y1, z1 = gmsh.model.getBoundingBox(-1, -1)
     return max(1.0, math.dist((x0, y0, z0), (x1, y1, z1)))
 

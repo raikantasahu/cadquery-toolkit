@@ -14,7 +14,7 @@ import sys
 import cadquery as cq
 import yaml
 
-from converter import assembly_to_modeldata
+from converter import convert_assembly_to_modeldata
 from mesher import (create_mesh, save_mesh_json, save_mesh_meshdata_json,
                     save_mesh_meshdata_xml)
 from model.CADModelData import CADModelData
@@ -46,7 +46,7 @@ def _component_names(md):
 
 
 def test_cadmodeldata_save_load_roundtrip(tmp_path):
-    md = assembly_to_modeldata(_named_assembly())
+    md = convert_assembly_to_modeldata(_named_assembly())
     assert NAME in _component_names(md)
     out = str(tmp_path / "named.json")
     md.save(out)
@@ -59,7 +59,7 @@ def test_cadmodeldata_save_load_roundtrip(tmp_path):
 def test_cadmodeldata_loads_raw_utf8(tmp_path):
     """A writer that emits raw UTF-8 (e.g. the C# side) must load unchanged —
     the case a locale-encoding read garbles on Windows."""
-    md = assembly_to_modeldata(_named_assembly())
+    md = convert_assembly_to_modeldata(_named_assembly())
     out = tmp_path / "raw.json"
     out.write_bytes(json.dumps(md.to_dict(), ensure_ascii=False).encode("utf-8"))
     assert NAME.encode("utf-8") in out.read_bytes()

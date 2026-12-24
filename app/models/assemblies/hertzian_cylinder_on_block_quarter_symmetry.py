@@ -76,7 +76,7 @@ def hertzian_cylinder_on_block_quarter_symmetry(
         length=cylinder_half_length,
         sweep_angle=90.0,
     )
-    block = _quarter_block(
+    block = _build_quarter_block(
         half_width=block_half_width,
         length=cylinder_half_length,
         depth=block_depth,
@@ -92,7 +92,7 @@ def hertzian_cylinder_on_block_quarter_symmetry(
     return assy
 
 
-def _quarter_block(
+def _build_quarter_block(
     half_width: float, length: float, depth: float, top_z: float
 ) -> cq.Workplane:
     """First-quadrant block: x in [0, half_width], y in [0, length],

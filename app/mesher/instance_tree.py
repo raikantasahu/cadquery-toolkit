@@ -7,7 +7,7 @@ A composite mesh keeps the structure of the assembly
 about MeshData.
 
 The leaf order is the depth-first order of the ``cq.Assembly``. The mesher
-gives Gmsh the solids in the same order (``identity_owners.compound_of``);
+gives Gmsh the solids in the same order (``identity_owners.build_compound``);
 :func:`match_volumes` checks each pair by centre of mass and volume.
 """
 

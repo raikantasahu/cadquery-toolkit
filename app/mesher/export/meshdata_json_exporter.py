@@ -30,7 +30,7 @@ def save_as_meshdata_json(filename: str, mesh_id: int = 1,
     """
     data = collect(mesh_id=mesh_id, owner=owner, entity_owners=entity_owners,
                    owner_by_tag=owner_by_tag)
-    _write_json(filename, _mesh_to_dict(data))
+    _write_json(filename, _convert_mesh_to_dict(data))
 
 
 def save_as_composite_meshdata_json(filename: str, mesh_id: int = 1,
@@ -52,24 +52,24 @@ def save_as_composite_meshdata_json(filename: str, mesh_id: int = 1,
     data = collect_composite(mesh_id=mesh_id, owner=owner,
                              entity_owners=entity_owners,
                              owner_by_tag=owner_by_tag, tree=tree)
-    _write_json(filename, _composite_to_dict(data))
+    _write_json(filename, _convert_composite_to_dict(data))
 
 
-def _composite_to_dict(tree: MeshDataTree):
+def _convert_composite_to_dict(tree: MeshDataTree):
     """One composite as a dict with nested ``children``."""
     return {
         "schema": COMPOSITE_SCHEMA,
         "version": VERSION,
         "id": tree.mesh_id,
         "owner": tree.owner,
-        "children": [_composite_to_dict(child)
+        "children": [_convert_composite_to_dict(child)
                      if isinstance(child, MeshDataTree)
-                     else _mesh_to_dict(child)
+                     else _convert_mesh_to_dict(child)
                      for child in tree.children],
     }
 
 
-def _mesh_to_dict(data):
+def _convert_mesh_to_dict(data):
     """One MeshData as a leaf dict (the single-mesh file layout)."""
     return {
         "schema": SCHEMA,
@@ -100,7 +100,7 @@ def _mesh_to_dict(data):
             for face in data.boundary_faces
         ],
         "meshEntityContainers": [
-            _container_to_dict(c) for c in data.containers
+            _convert_container_to_dict(c) for c in data.containers
         ],
     }
 
@@ -112,7 +112,7 @@ def _write_json(filename, obj):
         f.write("\n")
 
 
-def _container_to_dict(c):
+def _convert_container_to_dict(c):
     d = {
         "owner": c.owner,
         "containerKey": c.container_key,

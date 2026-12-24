@@ -20,7 +20,7 @@ from mesher.export.meshdata import (
     BoundaryEdge, BoundaryFace, EntityContainer, MeshData, MeshElement,
     MeshFragment, MeshNode, VolumePart, collect_composite, split_by_volume,
 )
-from model.tessellation import anchor_for_pick, create_polydatas_per_part
+from model.tessellation import find_anchor_for_pick, create_polydatas_per_part
 
 _LEAF_KEYS = ["schema", "version", "id", "owner", "nodes", "fragments",
               "boundaryEdges", "boundaryFaces", "meshEntityContainers"]
@@ -430,7 +430,7 @@ def _pids(md, field, part):
 
 def _pick(md, field, part, pred):
     hits = [pid for pid in _pids(md, field, part)
-            if pred(anchor_for_pick(md, pid))]
+            if pred(find_anchor_for_pick(md, pid))]
     assert len(hits) == 1, (part, field, hits)
     return hits[0]
 
@@ -461,7 +461,7 @@ def test_composite_bolted_assembly(fixtures, tmp_path):
 def test_composite_twocubes_owned_entities(fixtures, tmp_path):
     core = AppCore()
     core.set_model(fixtures["twocubes"]["model"], "twocubes")
-    md = core.model_data()
+    md = core.get_model_data()
     contact = [_pick(md, "edge_pids", part, lambda a: all(
         _near(x, 1.0) and _near(z, 0.0) for (x, _y, z) in a["samples"]))
         for part in ("c1", "c2")]

@@ -19,7 +19,7 @@ from app_core import AppCore
 from helpers import cadmodeldata
 from models.assemblies import get_assembly_function
 from models.parts import get_part_function
-from model.tessellation import anchor_for_pick, create_polydatas_per_part
+from model.tessellation import find_anchor_for_pick, create_polydatas_per_part
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _MODEL = "hertzian_cylinder_on_block_quarter_symmetry"
@@ -35,7 +35,7 @@ def _contact_edge_pids(md):
     pids = []
     for _label, pd in create_polydatas_per_part(md, with_face_index=True):
         for pid in (str(v) for v in pd.field_data.get("edge_pids", [])):
-            s = anchor_for_pick(md, pid)["samples"]
+            s = find_anchor_for_pick(md, pid)["samples"]
             if all(abs(x) < 1e-6 and abs(z + _RADIUS) < 1e-6 for (x, _y, z) in s):
                 pids.append(pid)
     return pids
@@ -76,7 +76,7 @@ def test_registry_cli_edge_owner_exports_container(tmp_path):
 def test_gui_bridge_edge_owner_exports_container(tmp_path):
     core = AppCore()
     core.set_model(_cyl_model(), "cylblock")
-    epid = _contact_edge_pids(core.model_data())[0]
+    epid = _contact_edge_pids(core.get_model_data())[0]
     core.set_edge_owners([(epid, "contact-line")])
     core.mesh({"mesh_type": "tet4", "element_size": 8.0})
     out = str(tmp_path / "out.json")
@@ -91,7 +91,7 @@ def test_gui_bridge_edge_owner_exports_container(tmp_path):
 def test_contact_edge_yields_one_container_per_body(tmp_path):
     core = AppCore()
     core.set_model(_cyl_model(), "cylblock")
-    epid = _contact_edge_pids(core.model_data())[0]
+    epid = _contact_edge_pids(core.get_model_data())[0]
     core.set_edge_owners([(epid, "contact-line")])
     core.mesh({"mesh_type": "tet4", "element_size": 8.0})
     out = str(tmp_path / "out.json")
@@ -169,7 +169,7 @@ def test_loud_on_unresolved_edge_owner(tmp_path, caplog):
     core.mesh({"mesh_type": "tet4", "element_size": 8.0})
     out = str(tmp_path / "out.json")
     with caplog.at_level(logging.WARNING):
-        core.save_mesh(out, "meshdata_json")     # selection_anchors warns here
+        core.save_mesh(out, "meshdata_json")     # build_selection_anchors warns here
     core.finalize()
     assert "ghost" in caplog.text                # loud, names the owner
     assert _containers(out, "ghost") == []       # dropped, not crashed

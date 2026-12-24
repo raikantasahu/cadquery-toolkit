@@ -1,6 +1,6 @@
 """T11 (GUI bridge) — picked-PID -> geometric anchor -> resolves correctly.
 
-The GUI picker returns F#/V# PIDs; anchor_for_pick converts each to a geometric
+The GUI picker returns F#/V# PIDs; find_anchor_for_pick converts each to a geometric
 anchor, which the resolver maps to the correct mesh entity. This is the
 toolkit-free core of the GUI adapter (gui.main_window is then a thin caller).
 """
@@ -8,7 +8,7 @@ import gmsh
 
 from helpers import cadmodeldata, dist, gmsh_session
 from mesher.resolver import GeometricResolver
-from model.tessellation import anchor_for_pick
+from model.tessellation import find_anchor_for_pick
 
 
 def test_picked_face_and_vertex_anchors_resolve(fixtures):
@@ -30,7 +30,7 @@ def test_picked_face_and_vertex_anchors_resolve(fixtures):
         # nearest OCC centroid rather than exact equality.)
         coms2 = {e["tag"]: e["com"] for e in r._index[2]}
         for pid in face_pids:
-            a = anchor_for_pick(md, pid)
+            a = find_anchor_for_pick(md, pid)
             assert a and a["kind"] == "face"
             tags = r.resolve_face(a["centroid"], area=a["area"],
                                   facet_samples=a.get("facet_samples"))
@@ -40,7 +40,7 @@ def test_picked_face_and_vertex_anchors_resolve(fixtures):
         # every picked vertex's anchor resolves to a vertex at that coordinate,
         # on the picked part (coincident contact vertices stay distinguished)
         for pid in vtx_pids:
-            a = anchor_for_pick(md, pid)
+            a = find_anchor_for_pick(md, pid)
             assert a and a["kind"] == "vertex"
             tags = r.resolve_vertex(
                 a["at"], volume=gmsh.model.getEntities(3)[a["part"]][1])

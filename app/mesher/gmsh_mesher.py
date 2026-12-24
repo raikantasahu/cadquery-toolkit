@@ -93,7 +93,7 @@ _NAME_TO_VTK_NODE_ORDER = {
 }
 
 
-def mesh_json_to_pyvista(data: dict) -> pv.UnstructuredGrid:
+def convert_mesh_json_to_pyvista(data: dict) -> pv.UnstructuredGrid:
     """Convert a mesh JSON dict (nodes/elements) to a PyVista UnstructuredGrid.
 
     This is the reader counterpart of ``GmshMesher.save_as_json``.
@@ -130,7 +130,7 @@ def mesh_json_to_pyvista(data: dict) -> pv.UnstructuredGrid:
     return pv.UnstructuredGrid(cells, celltypes, points)
 
 
-def sag_tol_to_elements_per_circle(relative_sag_tol: float,
+def convert_sag_tol_to_elements_per_circle(relative_sag_tol: float,
                                    min_n: int = 8) -> float:
     """Map a relative sag tolerance S = δ/R to Mesh.MeshSizeFromCurvature.
 
@@ -149,7 +149,7 @@ def sag_tol_to_elements_per_circle(relative_sag_tol: float,
     return float(max(min_n, math.ceil(n)))
 
 
-def _min_size(element_size: float, relative_sag_tol: Optional[float]) -> float:
+def _compute_min_size(element_size: float, relative_sag_tol: Optional[float]) -> float:
     """The lower size bound for a part with this size and sag tolerance.
 
     A sag tolerance lets curves refine below element_size, but with a LOWER
@@ -403,7 +403,7 @@ def _resolve_part_labels(part_labels, num_volumes):
     return labels
 
 
-def gmsh_to_pyvista(part_labels=None) -> pv.UnstructuredGrid:
+def convert_gmsh_to_pyvista(part_labels=None) -> pv.UnstructuredGrid:
     """Extract the current Gmsh model mesh as a PyVista UnstructuredGrid.
 
     Reads nodes and 3D elements from the active Gmsh session, maps Gmsh
@@ -587,7 +587,7 @@ class GmshMesher:
             apply_part_sizes(
                 part_sizes, self._leaves, self._compound,
                 PartSize((), element_size, relative_sag_tolerance),
-                sag_tol_to_elements_per_circle, _min_size)
+                convert_sag_tol_to_elements_per_circle, _compute_min_size)
 
         gmsh.model.mesh.generate(3)
         self._assert_hex_valid(mesh_type)
@@ -621,7 +621,7 @@ class GmshMesher:
         Args:
             part_labels: Optional ordered part names (one per gmsh volume) tagged
                 onto the grid for the viewer's per-part hide/show. See
-                :func:`gmsh_to_pyvista`.
+                :func:`convert_gmsh_to_pyvista`.
 
         Returns:
             pv.UnstructuredGrid containing the volumetric mesh.
@@ -629,7 +629,7 @@ class GmshMesher:
         if not self._initialized:
             raise RuntimeError("No mesh generated yet. Call generate() first.")
 
-        return gmsh_to_pyvista(part_labels=part_labels)
+        return convert_gmsh_to_pyvista(part_labels=part_labels)
 
     def finalize(self) -> None:
         """Finalize Gmsh without saving. Use for view-only flows."""
@@ -674,7 +674,7 @@ class GmshMesher:
         """
         if not self._initialized:
             raise RuntimeError("No mesh generated yet. Call generate() first.")
-        owner_by_tag = (self._owner_map(selections)
+        owner_by_tag = (self._build_owner_map(selections)
                         if selections else None)
         from .export.meshdata_xml_exporter import save_as_meshdata_xml
         save_as_meshdata_xml(
@@ -691,13 +691,13 @@ class GmshMesher:
         """Write the generated mesh to a composite MeshData XML file.
 
         A root with one child per part, nested by sub-assembly when the model
-        is a ``cq.Assembly`` (see :meth:`_instance_tree`). Arguments as
+        is a ``cq.Assembly`` (see :meth:`_build_instance_tree`). Arguments as
         :meth:`save_as_meshdata_xml`. Delegates to the XML exporter; does NOT
         finalize Gmsh.
         """
         if not self._initialized:
             raise RuntimeError("No mesh generated yet. Call generate() first.")
-        owner_by_tag = (self._owner_map(selections)
+        owner_by_tag = (self._build_owner_map(selections)
                         if selections else None)
         from .export.meshdata_xml_exporter import (
             save_as_composite_meshdata_xml)
@@ -706,7 +706,7 @@ class GmshMesher:
             owner=owner or self.model_name,
             entity_owners=entity_owners,
             owner_by_tag=owner_by_tag,
-            tree=self._instance_tree(),
+            tree=self._build_instance_tree(),
         )
 
     def save_as_meshdata_json(self, filename: str, mesh_id: int = 1,
@@ -722,7 +722,7 @@ class GmshMesher:
         """
         if not self._initialized:
             raise RuntimeError("No mesh generated yet. Call generate() first.")
-        owner_by_tag = (self._owner_map(selections)
+        owner_by_tag = (self._build_owner_map(selections)
                         if selections else None)
         from .export.meshdata_json_exporter import save_as_meshdata_json
         save_as_meshdata_json(
@@ -739,13 +739,13 @@ class GmshMesher:
         """Write the generated mesh to a composite MeshData JSON file.
 
         A root with one child per part, nested by sub-assembly when the model
-        is a ``cq.Assembly`` (see :meth:`_instance_tree`). Arguments as
+        is a ``cq.Assembly`` (see :meth:`_build_instance_tree`). Arguments as
         :meth:`save_as_meshdata_json`. Delegates to the JSON exporter; does
         NOT finalize Gmsh.
         """
         if not self._initialized:
             raise RuntimeError("No mesh generated yet. Call generate() first.")
-        owner_by_tag = (self._owner_map(selections)
+        owner_by_tag = (self._build_owner_map(selections)
                         if selections else None)
         from .export.meshdata_json_exporter import (
             save_as_composite_meshdata_json)
@@ -754,10 +754,10 @@ class GmshMesher:
             owner=owner or self.model_name,
             entity_owners=entity_owners,
             owner_by_tag=owner_by_tag,
-            tree=self._instance_tree(),
+            tree=self._build_instance_tree(),
         )
 
-    def _owner_map(self, selections):
+    def _build_owner_map(self, selections):
         """The ``(dim, tag) -> owner`` map of the owner entries.
 
         Identity entries (:class:`IdentityOwner`) map through the model's OCC
@@ -772,7 +772,7 @@ class GmshMesher:
                              "be mixed.")
         return build_owner_map(identity, self._leaves, self._compound)
 
-    def _instance_tree(self):
+    def _build_instance_tree(self):
         """The assembly's instance tree matched to the Gmsh volumes, or None.
 
         A ``cq.Assembly`` gives a nested composite with the structure of the
@@ -795,9 +795,9 @@ class GmshMesher:
         D11). The parts are in depth-first assembly order, the composite leaf
         order.
         """
-        from .identity_owners import compound_of, import_into_gmsh, model_leaves
-        self._leaves = model_leaves(self.cq_object)
-        self._compound = compound_of(self._leaves)
+        from .identity_owners import build_compound, import_into_gmsh, list_model_leaves
+        self._leaves = list_model_leaves(self.cq_object)
+        self._compound = build_compound(self._leaves)
         import_into_gmsh(self._compound)
 
         # Index the imported geometry so geometric selections can be resolved to
@@ -814,17 +814,17 @@ class GmshMesher:
         gmsh.option.setNumber("Mesh.CharacteristicLengthMax", element_size)
 
         if relative_sag_tolerance and relative_sag_tolerance > 0:
-            n = sag_tol_to_elements_per_circle(relative_sag_tolerance)
+            n = convert_sag_tol_to_elements_per_circle(relative_sag_tolerance)
             gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", n)
             gmsh.option.setNumber("Mesh.CharacteristicLengthMin",
-                                  _min_size(element_size, relative_sag_tolerance))
+                                  _compute_min_size(element_size, relative_sag_tolerance))
         elif refinements:
             # Refinement fields prescribe sizes well below element_size; relax
             # the lower clamp (0 = no bound) so they are not clamped back up.
             gmsh.option.setNumber("Mesh.CharacteristicLengthMin", 0.0)
         else:
             gmsh.option.setNumber("Mesh.CharacteristicLengthMin",
-                                  _min_size(element_size, None))
+                                  _compute_min_size(element_size, None))
 
         if mesh_type == MeshType.TET4:
             # Default Delaunay tetrahedral meshing, no recombination
@@ -900,10 +900,10 @@ class GmshMesher:
 
         if spec.edge_samples is not None:
             list_kind, entities, sampling, target_vol = (
-                self._edge_refine_targets(spec))
+                self._resolve_edge_refine_targets(spec))
         else:
             list_kind, entities, sampling, target_vol = (
-                self._point_refine_targets(spec))
+                self._resolve_point_refine_targets(spec))
 
         fd = gmsh.model.mesh.field.add("Distance")
         gmsh.model.mesh.field.setNumbers(fd, list_kind, entities)
@@ -926,7 +926,7 @@ class GmshMesher:
         gmsh.model.mesh.field.setNumbers(fr, "VolumesList", [target_vol])
         return fr
 
-    def _point_refine_targets(self, spec: "RefinementSpec"):
+    def _resolve_point_refine_targets(self, spec: "RefinementSpec"):
         """Vertex anchor -> ``("PointsList", point_tags, None, target_vol)``.
 
         Resolves ``spec.at`` to the coincident vertex set (one per touching
@@ -943,7 +943,7 @@ class GmshMesher:
             return "PointsList", near, None, None
         if spec.scope == "local":
             if spec.part_index is not None:
-                target_vol = self._volume_by_index(spec.part_index)
+                target_vol = self._get_volume_by_index(spec.part_index)
                 try:
                     points = self._resolver.resolve_vertex(
                         spec.at, volume=target_vol)
@@ -954,12 +954,12 @@ class GmshMesher:
                 return "PointsList", points, None, target_vol
             points = near[:1]
             target_vol = next(
-                iter(self._resolver.volumes_of_vertex(points[0])), None)
+                iter(self._resolver.find_volumes_of_vertex(points[0])), None)
             return "PointsList", points, None, target_vol
         raise MeshValidationError(
             f"refinement scope must be 'local' or 'contact', got {spec.scope!r}.")
 
-    def _edge_refine_targets(self, spec: "RefinementSpec"):
+    def _resolve_edge_refine_targets(self, spec: "RefinementSpec"):
         """Edge anchor -> ``("CurvesList", curve_tags, sampling, target_vol)``.
 
         Resolves ``spec.edge_samples`` to the coincident curve set (one per
@@ -980,16 +980,16 @@ class GmshMesher:
             return "CurvesList", curves, sampling, None
         if spec.scope == "local":
             if spec.part_index is not None:
-                target_vol = self._volume_by_index(spec.part_index)
+                target_vol = self._get_volume_by_index(spec.part_index)
             else:
                 target_vol = next(
-                    iter(self._volumes_of_curve(curves[0])), None)
+                    iter(self._find_volumes_of_curve(curves[0])), None)
             return "CurvesList", curves, sampling, target_vol
         raise MeshValidationError(
             f"refinement scope must be 'local' or 'contact', got {spec.scope!r}.")
 
     @staticmethod
-    def _volume_by_index(part_index: int) -> int:
+    def _get_volume_by_index(part_index: int) -> int:
         """gmsh volume tag for a 0-based part index (assembly order)."""
         vols = gmsh.model.getEntities(3)
         if not 0 <= part_index < len(vols):
@@ -999,9 +999,9 @@ class GmshMesher:
         return vols[part_index][1]
 
     @staticmethod
-    def _volumes_of_curve(curve_tag: int) -> set:
+    def _find_volumes_of_curve(curve_tag: int) -> set:
         """Volume tags whose boundary includes ``curve_tag`` (curve -> surfaces
-        -> volumes via adjacencies) — the curve analog of ``volumes_of_vertex``."""
+        -> volumes via adjacencies) — the curve analog of ``find_volumes_of_vertex``."""
         vols = set()
         surfaces, _ = gmsh.model.getAdjacencies(1, curve_tag)
         for surf in surfaces:

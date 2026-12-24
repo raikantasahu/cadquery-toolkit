@@ -329,7 +329,7 @@ def _setup_multi_edge_picking(plotter, edge_entries, pick_state, single=False):
 
     Each part contributes a line actor (one polyline cell per edge) carrying
     ``edge_index`` cell_data and ``edge_pids`` field_data (from
-    ``edge_lines_polydata``). A ``vtkCellPicker`` maps a clicked segment to its
+    ``build_edge_lines_polydata``). A ``vtkCellPicker`` maps a clicked segment to its
     cell, whose ``edge_index`` indexes the parallel ``edge_pids``.
 
     Args:

@@ -95,7 +95,7 @@ def bolted_single_lap_joint(
         -plate_width / 2 + segment / 2 + i * segment for i in range(num_bolts)
     ]
 
-    plate = _plate_with_hole_row(
+    plate = _build_plate_with_hole_row(
         length=plate_length,
         width=plate_width,
         thickness=plate_thickness,
@@ -155,7 +155,7 @@ def bolted_single_lap_joint(
     return assy
 
 
-def _plate_with_hole_row(
+def _build_plate_with_hole_row(
     length: float,
     width: float,
     thickness: float,

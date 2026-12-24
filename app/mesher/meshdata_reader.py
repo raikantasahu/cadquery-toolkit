@@ -43,7 +43,7 @@ _NODE_ORDER_GMSH_TO_VTK = {
 }
 
 
-def meshdata_to_pyvista(data: dict) -> pv.UnstructuredGrid:
+def convert_meshdata_to_pyvista(data: dict) -> pv.UnstructuredGrid:
     """Convert a MeshData dict (JSON shape) to a PyVista UnstructuredGrid.
 
     Args:
@@ -117,10 +117,10 @@ def meshdata_to_pyvista(data: dict) -> pv.UnstructuredGrid:
     return grid
 
 
-def meshdata_xml_to_dict(path: str) -> dict:
+def load_meshdata_xml(path: str) -> dict:
     """Parse a MeshData XML file into the same dict shape as MeshData JSON.
 
-    The returned dict can be fed directly to :func:`meshdata_to_pyvista`.
+    The returned dict can be fed directly to :func:`convert_meshdata_to_pyvista`.
     Only the fields needed for visualisation (id, owner, nodes, fragments)
     are populated — boundary edges/faces and entity containers are ignored.
     """

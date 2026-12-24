@@ -25,13 +25,13 @@ import sys
 
 import gmsh
 
-from converter import step_model_to_cadmodeldata
+from converter import convert_step_model_to_cadmodeldata
 from importer import step_importer
 from mesher import (
-    gmsh_to_pyvista,
-    mesh_json_to_pyvista,
-    meshdata_to_pyvista,
-    meshdata_xml_to_dict,
+    convert_gmsh_to_pyvista,
+    convert_mesh_json_to_pyvista,
+    convert_meshdata_to_pyvista,
+    load_meshdata_xml,
 )
 from model.tessellation import create_polydata_from_model_data
 from viewer import show_pyvista
@@ -53,28 +53,28 @@ def load_file(path):
         gmsh.option.setNumber("General.Terminal", 0)
         try:
             gmsh.open(path)
-            return gmsh_to_pyvista(), path, True
+            return convert_gmsh_to_pyvista(), path, True
         finally:
             gmsh.finalize()
 
     if ext in ('step', 'stp'):
         model = step_importer.read(path)
-        model_data = step_model_to_cadmodeldata(model, name=path)
+        model_data = convert_step_model_to_cadmodeldata(model, name=path)
         return create_polydata_from_model_data(model_data.to_dict()), path, False
 
     if ext == 'xml':
         # MeshData XML — volumetric mesh emitted by save_as_meshdata_xml
-        data = meshdata_xml_to_dict(path)
+        data = load_meshdata_xml(path)
         title = data.get('owner') or path
-        return meshdata_to_pyvista(data), title, True
+        return convert_meshdata_to_pyvista(data), title, True
 
     if ext == 'json':
         if _starts_with_xml(path):
             print(f"WARNING: {path} contains XML, not JSON (a MeshData XML file "
                   "saved with a .json extension?); reading it as MeshData XML.",
                   file=sys.stderr)
-            data = meshdata_xml_to_dict(path)
-            return meshdata_to_pyvista(data), data.get('owner') or path, True
+            data = load_meshdata_xml(path)
+            return convert_meshdata_to_pyvista(data), data.get('owner') or path, True
 
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
@@ -82,11 +82,11 @@ def load_file(path):
         # MeshData JSON: nodes + fragments (new volumetric schema)
         if 'fragments' in data and 'nodes' in data:
             title = data.get('owner') or path
-            return meshdata_to_pyvista(data), title, True
+            return convert_meshdata_to_pyvista(data), title, True
 
         # Legacy mesh JSON: flat nodes-dict + elements-list
         if 'nodes' in data and 'elements' in data:
-            return mesh_json_to_pyvista(data), data.get('title', path), True
+            return convert_mesh_json_to_pyvista(data), data.get('title', path), True
 
         # CAD_ModelData envelope: { rootIndex, models: [...] }
         # (case-insensitive so PascalCase from a C# writer works too)

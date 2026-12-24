@@ -30,7 +30,7 @@ def save_as_meshdata_xml(filename: str, mesh_id: int = 1,
     """
     data = collect(mesh_id=mesh_id, owner=owner, entity_owners=entity_owners,
                    owner_by_tag=owner_by_tag)
-    _write_xml(filename, _mesh_element(data))
+    _write_xml(filename, _build_mesh_element(data))
 
 
 def save_as_composite_meshdata_xml(filename: str, mesh_id: int = 1,
@@ -51,10 +51,10 @@ def save_as_composite_meshdata_xml(filename: str, mesh_id: int = 1,
     data = collect_composite(mesh_id=mesh_id, owner=owner,
                              entity_owners=entity_owners,
                              owner_by_tag=owner_by_tag, tree=tree)
-    _write_xml(filename, _composite_element(data))
+    _write_xml(filename, _build_composite_element(data))
 
 
-def _composite_element(tree: MeshDataTree) -> Element:
+def _build_composite_element(tree: MeshDataTree) -> Element:
     """One composite as a ``<Mesh schema="rsa.composite_mesh">`` element."""
     root = Element(
         "Mesh",
@@ -62,13 +62,13 @@ def _composite_element(tree: MeshDataTree) -> Element:
         id=str(tree.mesh_id), owner=tree.owner,
     )
     for child in tree.children:
-        root.append(_composite_element(child)
+        root.append(_build_composite_element(child)
                     if isinstance(child, MeshDataTree)
-                    else _mesh_element(child))
+                    else _build_mesh_element(child))
     return root
 
 
-def _mesh_element(data) -> Element:
+def _build_mesh_element(data) -> Element:
     """One MeshData as a ``<Mesh>`` element."""
     root = Element(
         "Mesh",

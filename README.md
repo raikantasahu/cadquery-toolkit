@@ -298,8 +298,8 @@ app/
   importer/                 # file → CadQuery objects
     step_importer.py        #   STEP file → cq.Assembly | cq.Workplane
   converter/                # CadQuery objects → CADModelData
-    converter.py            #   part_to_modeldata, assembly_to_modeldata,
-                            #   step_model_to_cadmodeldata, to_modeldata
+    converter.py            #   convert_part_to_modeldata, convert_assembly_to_modeldata,
+                            #   convert_step_model_to_cadmodeldata, to_modeldata
     _freecad.py             #   private FreeCAD-bound geometry walker
   exporter/                 # CadQuery / CADModelData → files
     step_exporter.py        #   passthrough to cadquery's native STEP writers

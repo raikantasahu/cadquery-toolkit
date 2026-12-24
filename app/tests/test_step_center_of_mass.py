@@ -8,7 +8,7 @@ Phase 5: ``part`` owner entries are found by their centre of mass).
 import cadquery as cq
 import pytest
 
-from converter import step_model_to_cadmodeldata
+from converter import convert_step_model_to_cadmodeldata
 from importer import step_importer
 
 
@@ -20,7 +20,7 @@ def test_step_part_center_of_mass_is_not_the_bounding_box_centre(tmp_path):
     cq.exporters.export(shape, str(path))
     expected = shape.val().Center()
 
-    md = step_model_to_cadmodeldata(step_importer.read(str(path)), name="l")
+    md = convert_step_model_to_cadmodeldata(step_importer.read(str(path)), name="l")
 
     assert md.CenterOfMass == pytest.approx(
         [expected.x, expected.y, expected.z], abs=1e-9)

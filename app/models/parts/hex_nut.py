@@ -124,7 +124,7 @@ def add_chamfer_bottom(
 
     return nut.cut(cut_profile)
 
-def hex_nut_iso(size: str) -> cq.Workplane:
+def build_iso_hex_nut(size: str) -> cq.Workplane:
     """
     Create a hex nut using standard ISO metric dimensions.
 
@@ -140,7 +140,7 @@ def hex_nut_iso(size: str) -> cq.Workplane:
 
     Example
     -------
-    >>> nut = hex_nut_iso("M10")
+    >>> nut = build_iso_hex_nut("M10")
     """
     # ISO 4032 standard hex nut dimensions (approximate)
     # Format: (across_flats, thickness, hole_diameter)
@@ -169,7 +169,7 @@ def hex_nut_iso(size: str) -> cq.Workplane:
 # Demo / test
 if __name__ == "__main__":
     # Create an M10 nut
-    nut = hex_nut_iso("M10")
+    nut = build_iso_hex_nut("M10")
 
     # Export to STEP
     cq.exporters.export(nut, "hex_nut_m10.step")

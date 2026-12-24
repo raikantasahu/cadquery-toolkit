@@ -16,7 +16,7 @@ import yaml
 
 from helpers import cadmodeldata
 from mesher import create_mesh, MeshValidationError, RefinementSpec
-from model.tessellation import anchor_for_pick, create_polydatas_per_part
+from model.tessellation import find_anchor_for_pick, create_polydatas_per_part
 from models.assemblies import get_assembly_function
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -62,7 +62,7 @@ def _contact_edge_pid(md):
     """The E# of a contact-line edge (samples all on x=0, z=-R), as the CLI sees it."""
     for _label, pd in create_polydatas_per_part(md, with_face_index=True):
         for pid in (str(v) for v in pd.field_data.get("edge_pids", [])):
-            s = anchor_for_pick(md, pid)["samples"]
+            s = find_anchor_for_pick(md, pid)["samples"]
             if all(abs(x) < 1e-6 and abs(z + _RADIUS) < 1e-6 for (x, _y, z) in s):
                 return pid
     return None

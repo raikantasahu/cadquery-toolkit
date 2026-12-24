@@ -10,7 +10,7 @@ from typing import Any, Dict, List
 import numpy as np
 import pyvista as pv
 
-from model.tessellation import edge_lines_polydata
+from model.tessellation import build_edge_lines_polydata
 from mesh_parts import split_grid_by_part
 
 from .style import BACKGROUND_COLOR, DEFAULT_COLOR, VOLUMETRIC_COLOR
@@ -96,7 +96,7 @@ def show_pick_viewer(parts, title="Pick Faces", pick_state=None,
             epids = mesh.field_data.get("edge_pids")
             if ep is None or eo is None or epids is None or len(epids) == 0:
                 continue
-            line_mesh = edge_lines_polydata(ep, eo, epids)
+            line_mesh = build_edge_lines_polydata(ep, eo, epids)
             edge_actor = plotter.add_mesh(
                 line_mesh, color='#ff5252', line_width=3,
                 render_lines_as_tubes=True, lighting=False,

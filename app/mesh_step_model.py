@@ -185,7 +185,7 @@ def _parse_owners(owners_cfg, parser):
         parser.error("owners must be a mapping (legacy) or a list (geometric)")
 
     if any(isinstance(e, dict) and "kind" not in e for e in owners_cfg):
-        return {}, _identity_owners(owners_cfg, parser)
+        return {}, _build_identity_owners(owners_cfg, parser)
 
     selections = []
     for e in owners_cfg:
@@ -220,7 +220,7 @@ def _parse_owners(owners_cfg, parser):
     return {}, selections
 
 
-def _identity_owners(owners_cfg, parser):
+def _build_identity_owners(owners_cfg, parser):
     from mesher.identity_owners import IdentityOwner
     selections = []
     for e in owners_cfg:
@@ -247,14 +247,14 @@ def _list_entities(step_path, name):
     The model is imported as a mesh run imports it, so the tags agree.
     """
     import gmsh
-    from mesher.identity_owners import compound_of, import_into_gmsh, model_leaves
+    from mesher.identity_owners import build_compound, import_into_gmsh, list_model_leaves
     from mesher.resolver import GeometricResolver
     model = step_importer.read(step_path)
     gmsh.initialize()
     gmsh.option.setNumber("General.Terminal", 0)
     gmsh.model.add(name)
     try:
-        import_into_gmsh(compound_of(model_leaves(model)))
+        import_into_gmsh(build_compound(list_model_leaves(model)))
         entities = GeometricResolver().describe_entities()
     finally:
         gmsh.finalize()

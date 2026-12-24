@@ -6,11 +6,11 @@ its own faces. Verify the partition; and that a single solid still owns all.
 """
 import cadquery as cq
 
-from converter import part_to_modeldata
+from converter import convert_part_to_modeldata
 
 
 def _root_model(cq_obj):
-    md = part_to_modeldata(cq_obj, name="m").to_dict()
+    md = convert_part_to_modeldata(cq_obj, name="m").to_dict()
     return md["models"][md.get("rootIndex", 0)]
 
 

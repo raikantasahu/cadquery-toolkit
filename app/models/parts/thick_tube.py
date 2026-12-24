@@ -41,16 +41,16 @@ def thick_tube(
     theta = math.radians(sweep_angle_deg)
     half = theta / 2.0
 
-    def pt(r, a):
+    def compute_polar_point(r, a):
         return (r * math.cos(a), r * math.sin(a))
 
     profile = (
         cq.Workplane("XY")
-        .moveTo(*pt(hole_radius, 0))
-        .lineTo(*pt(radius, 0))
-        .threePointArc(pt(radius, half), pt(radius, theta))
-        .lineTo(*pt(hole_radius, theta))
-        .threePointArc(pt(hole_radius, half), pt(hole_radius, 0))
+        .moveTo(*compute_polar_point(hole_radius, 0))
+        .lineTo(*compute_polar_point(radius, 0))
+        .threePointArc(compute_polar_point(radius, half), compute_polar_point(radius, theta))
+        .lineTo(*compute_polar_point(hole_radius, theta))
+        .threePointArc(compute_polar_point(hole_radius, half), compute_polar_point(hole_radius, 0))
         .close()
     )
 

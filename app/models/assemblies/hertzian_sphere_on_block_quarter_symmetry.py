@@ -57,7 +57,7 @@ def hertzian_sphere_on_block_quarter_symmetry(
 
     # 90-degree sector = one sphere octant (x >= 0, y >= 0, z <= 0).
     sphere = hemisphere_sector(radius=sphere_radius, sweep_angle=90.0)
-    block = _quarter_block(
+    block = _build_quarter_block(
         half_width=block_half_width,
         depth=block_depth,
         top_z=-sphere_radius,   # top face meets the sphere's pole at (0,0,-R)
@@ -72,7 +72,7 @@ def hertzian_sphere_on_block_quarter_symmetry(
     return assy
 
 
-def _quarter_block(half_width: float, depth: float, top_z: float) -> cq.Workplane:
+def _build_quarter_block(half_width: float, depth: float, top_z: float) -> cq.Workplane:
     """First-quadrant block: x,y in [0, half_width], z in [top_z - depth, top_z]."""
     return (
         cq.Workplane("XY")

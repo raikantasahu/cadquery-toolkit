@@ -13,7 +13,7 @@ from typing import List, Optional, Tuple
 
 import gmsh
 
-from .identity_owners import part_volumes
+from .identity_owners import find_part_volumes
 
 
 class PartSizeError(ValueError):
@@ -37,7 +37,7 @@ def apply_part_sizes(part_sizes: List[PartSize], leaves, compound,
     ``min_size(element_size, sag)``.
     """
     by_path = {size.part: size for size in part_sizes}
-    volumes = part_volumes(leaves, compound)
+    volumes = find_part_volumes(leaves, compound)
     unknown = sorted(set(by_path) - set(volumes))
     if unknown:
         raise PartSizeError(
@@ -59,11 +59,11 @@ def apply_part_sizes(part_sizes: List[PartSize], leaves, compound,
 
     by_entity = {}
     for size, tags in zip(used, volumes.values()):
-        for dim_tag in _closure([(3, tag) for tag in tags]):
+        for dim_tag in _compute_closure([(3, tag) for tag in tags]):
             by_entity[dim_tag] = limits(size)
     fallback = limits(default)
 
-    def size_at(dim, tag, x, y, z, lc):
+    def compute_size_at(dim, tag, x, y, z, lc):
         low, high, scale = by_entity.get((dim, tag), fallback)
         if dim == 3 or scale is None:
             return high
@@ -75,10 +75,10 @@ def apply_part_sizes(part_sizes: List[PartSize], leaves, compound,
                           min(low for low, _, _ in every))
     gmsh.option.setNumber("Mesh.CharacteristicLengthMax",
                           max(high for _, high, _ in every))
-    gmsh.model.mesh.setSizeCallback(size_at)
+    gmsh.model.mesh.setSizeCallback(compute_size_at)
 
 
-def _closure(dim_tags):
+def _compute_closure(dim_tags):
     """The entities and all their boundary entities."""
     found = set(dim_tags)
     while dim_tags:

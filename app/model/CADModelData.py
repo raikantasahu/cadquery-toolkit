@@ -82,7 +82,7 @@ class ParameterType(IntEnum):
 # Helper Functions
 # =============================================================================
 
-def _identity_matrix() -> List[float]:
+def _build_identity_matrix() -> List[float]:
     return [
         1.0, 0.0, 0.0, 0.0,
         0.0, 1.0, 0.0, 0.0,
@@ -91,7 +91,7 @@ def _identity_matrix() -> List[float]:
     ]
 
 
-def _ci_get(d: Dict[str, Any], name: str, default: Any = None) -> Any:
+def _get_case_insensitive(d: Dict[str, Any], name: str, default: Any = None) -> Any:
     """Case-insensitive dict lookup (mirrors PropertyNameCaseInsensitive=true)."""
     if name in d:
         return d[name]
@@ -109,7 +109,7 @@ def _to_camel(name: str) -> str:
     return name[0].lower() + name[1:]
 
 
-def _entity_to_dict(obj: Any) -> Dict[str, Any]:
+def _convert_entity_to_dict(obj: Any) -> Dict[str, Any]:
     """Convert an entity dataclass to a dict with camelCase keys."""
     return {_to_camel(k): v for k, v in asdict(obj).items()}
 
@@ -289,7 +289,7 @@ class Component:
     instanced multiple times, every Component shares one ChildModelData but
     carries its own ComponentName, so consumers can label instances apart.
     """
-    TransformToParent: List[float] = field(default_factory=_identity_matrix)
+    TransformToParent: List[float] = field(default_factory=_build_identity_matrix)
     ChildModelData: "CADModelData" = field(
         default_factory=lambda: CADModelData()
     )
@@ -455,19 +455,19 @@ class CADModelData:
             "centerOfMass": list(self.CenterOfMass),
             "volumeMomentsOfInertia": list(self.VolumeMomentsOfInertia),
             "boundingBox": list(self.BoundingBox),
-            "vertexList": [_entity_to_dict(v) for v in self.VertexList],
-            "edgeList": [_entity_to_dict(e) for e in self.EdgeList],
-            "faceList": [_entity_to_dict(f) for f in self.FaceList],
-            "volumeList": [_entity_to_dict(v) for v in self.VolumeList],
-            "bodyList": [_entity_to_dict(b) for b in self.BodyList],
+            "vertexList": [_convert_entity_to_dict(v) for v in self.VertexList],
+            "edgeList": [_convert_entity_to_dict(e) for e in self.EdgeList],
+            "faceList": [_convert_entity_to_dict(f) for f in self.FaceList],
+            "volumeList": [_convert_entity_to_dict(v) for v in self.VolumeList],
+            "bodyList": [_convert_entity_to_dict(b) for b in self.BodyList],
             "parameterList": [
                 {"type": int(p.Type), "name": p.Name, "value": p.Value}
                 for p in self.ParameterList
             ],
-            "pointList": [_entity_to_dict(p) for p in self.PointList],
-            "axisList": [_entity_to_dict(a) for a in self.AxisList],
+            "pointList": [_convert_entity_to_dict(p) for p in self.PointList],
+            "axisList": [_convert_entity_to_dict(a) for a in self.AxisList],
             "coordinateSystemList": [
-                _entity_to_dict(c) for c in self.CoordinateSystemList
+                _convert_entity_to_dict(c) for c in self.CoordinateSystemList
             ],
             "childComponents": [
                 {
@@ -507,7 +507,7 @@ class CADModelData:
         if not isinstance(data, dict):
             raise TypeError("CADModelData.from_dict expects a dict")
 
-        models_raw = _ci_get(data, "Models")
+        models_raw = _get_case_insensitive(data, "Models")
         if isinstance(models_raw, list) and models_raw:
             return cls._from_envelope(data, models_raw)
 
@@ -520,7 +520,7 @@ class CADModelData:
         envelope: Dict[str, Any],
         models_raw: List[Dict[str, Any]],
     ) -> "CADModelData":
-        root_index = int(_ci_get(envelope, "RootIndex", 0) or 0)
+        root_index = int(_get_case_insensitive(envelope, "RootIndex", 0) or 0)
         if root_index < 0 or root_index >= len(models_raw):
             raise ValueError(
                 f"RootIndex {root_index} out of range "
@@ -534,10 +534,10 @@ class CADModelData:
 
         # Second pass: wire up ChildComponents using ChildIndex
         for model, entry in zip(models, models_raw):
-            child_components_raw = _ci_get(entry, "ChildComponents") or []
+            child_components_raw = _get_case_insensitive(entry, "ChildComponents") or []
             for comp in child_components_raw:
-                transform = _ci_get(comp, "TransformToParent") or _identity_matrix()
-                child_index = int(_ci_get(comp, "ChildIndex", 0) or 0)
+                transform = _get_case_insensitive(comp, "TransformToParent") or _build_identity_matrix()
+                child_index = int(_get_case_insensitive(comp, "ChildIndex", 0) or 0)
                 if child_index < 0 or child_index >= len(models):
                     raise ValueError(
                         f"ChildIndex {child_index} out of range "
@@ -547,7 +547,7 @@ class CADModelData:
                     Component(
                         TransformToParent=list(transform),
                         ChildModelData=models[child_index],
-                        ComponentName=_ci_get(comp, "ComponentName", "") or "",
+                        ComponentName=_get_case_insensitive(comp, "ComponentName", "") or "",
                     )
                 )
 
@@ -566,7 +566,7 @@ class CADModelData:
         If `models` is None, ChildComponents in the entry are ignored
         (legacy single-model fallback).
         """
-        get = lambda name, default=None: _ci_get(entry, name, default)
+        get = lambda name, default=None: _get_case_insensitive(entry, name, default)
 
         # ModelTypeValue may be int or string (legacy / JsonStringEnumConverter)
         mtv_raw = get("ModelTypeValue", ModelType.ASSEMBLY)

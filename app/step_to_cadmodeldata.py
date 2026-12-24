@@ -17,7 +17,7 @@ Usage:
 import argparse
 from pathlib import Path
 
-from converter import step_model_to_cadmodeldata
+from converter import convert_step_model_to_cadmodeldata
 from exporter import cadmodeldata_exporter
 from importer import step_importer
 
@@ -54,7 +54,7 @@ def main():
     name = args.name or input_path.stem
 
     model = step_importer.read(str(input_path))
-    model_data = step_model_to_cadmodeldata(model, name=name)
+    model_data = convert_step_model_to_cadmodeldata(model, name=name)
     cadmodeldata_exporter.export(model_data, str(output_path))
 
     if model_data.ChildComponents:

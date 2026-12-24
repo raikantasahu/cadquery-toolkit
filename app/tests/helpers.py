@@ -9,7 +9,7 @@ import cadquery as cq
 import gmsh
 import numpy as np
 
-from converter import assembly_to_modeldata, part_to_modeldata
+from converter import convert_assembly_to_modeldata, convert_part_to_modeldata
 from model.tessellation import create_polydatas_per_part
 
 
@@ -52,8 +52,8 @@ def dist(a, b):
 
 def cadmodeldata(model):
     """CADModelData dict for a Workplane (part) or Assembly."""
-    md = (assembly_to_modeldata(model) if isinstance(model, cq.Assembly)
-          else part_to_modeldata(model, name="m"))
+    md = (convert_assembly_to_modeldata(model) if isinstance(model, cq.Assembly)
+          else convert_part_to_modeldata(model, name="m"))
     return md.to_dict()
 
 

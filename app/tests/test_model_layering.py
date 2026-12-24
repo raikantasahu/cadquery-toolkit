@@ -18,7 +18,7 @@ from model import CADModelData          # schema only
 heavy = [m for m in ("pyvista", "vtk") if m in sys.modules]
 assert not heavy, f"importing model schema pulled in: {heavy}"
 # the helpers are still reachable from their own module (just not via model/)
-from model.tessellation import create_polydatas_per_part, anchor_for_pick  # noqa
+from model.tessellation import create_polydatas_per_part, find_anchor_for_pick  # noqa
 print("OK")
 """
 

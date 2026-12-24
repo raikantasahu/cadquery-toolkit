@@ -26,7 +26,7 @@ EDGE = "#333333"      # the viewer's mesh edge color
 BG = "#1a1a1a"        # matches the GUI viewer's BACKGROUND_COLOR
 
 
-def shot(mesh, path, zoom=1.0):
+def render_shot(mesh, path, zoom=1.0):
     pl = pv.Plotter(off_screen=True, window_size=(1500, 1100))
     pl.set_background(BG)
     pl.add_mesh(mesh, color=FILL, show_edges=True, edge_color=EDGE,
@@ -56,11 +56,11 @@ cy = (b[2] + b[3]) / 2.0
 cz = (b[4] + b[5]) / 2.0
 
 # 1. Full part (reference — likely a dense blob)
-shot(grid, "Mesh-NIST-full.png", zoom=1.0)
+render_shot(grid, "Mesh-NIST-full.png", zoom=1.0)
 
 # 2. Cross-section: keep the half with x <= centre, exposing interior tets.
 clipped = grid.clip(normal="x", origin=(cx, cy, cz), invert=True)
-shot(clipped, "Mesh-NIST-crosssection.png", zoom=1.1)
+render_shot(clipped, "Mesh-NIST-crosssection.png", zoom=1.1)
 
 # 3. Detail crop: a sub-box (~1/3 of each extent) near one corner of the part.
 dx = (b[1] - b[0]) / 3.0
@@ -68,4 +68,4 @@ dy = (b[3] - b[2]) / 3.0
 dz = (b[5] - b[4])
 detail = grid.clip_box(
     bounds=(b[0], b[0] + dx, b[2], b[2] + dy, b[4], b[4] + dz), invert=False)
-shot(detail, "Mesh-NIST-detail.png", zoom=1.2)
+render_shot(detail, "Mesh-NIST-detail.png", zoom=1.2)

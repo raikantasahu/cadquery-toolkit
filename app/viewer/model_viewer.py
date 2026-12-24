@@ -89,8 +89,8 @@ class ModelViewer:
             if 'fragments' in data and 'nodes' in data:
                 # Lazy import so model_viewer stays importable even when
                 # the mesher package (pyvista/gmsh) isn't loaded yet.
-                from mesher.meshdata_reader import meshdata_to_pyvista
-                self._mesh = meshdata_to_pyvista(data)
+                from mesher.meshdata_reader import convert_meshdata_to_pyvista
+                self._mesh = convert_meshdata_to_pyvista(data)
                 self._parts = None
                 self._is_volumetric = True
             else:

@@ -400,7 +400,7 @@ def test_save_mesh(window, monkeypatch, tmp_path, name, fmt):
 
 def test_save_meshdata_carries_the_picked_owners(window, monkeypatch, tmp_path):
     _meshed(window, monkeypatch)
-    pids = _first_pids(window._core.model_data())
+    pids = _first_pids(window._core.get_model_data())
     window._picked_faces = [(pids["face_pids"], "myface")]
     window._picked_vertices = [(pids["vertex_pids"], "myvertex")]
     window._picked_edges = [(pids["edge_pids"], "myedge")]
@@ -419,7 +419,7 @@ def test_save_meshdata_carries_the_picked_owners(window, monkeypatch, tmp_path):
 def test_save_composite_carries_the_picked_owners(window, monkeypatch,
                                                   tmp_path):
     _meshed(window, monkeypatch)
-    pids = _first_pids(window._core.model_data())
+    pids = _first_pids(window._core.get_model_data())
     window._picked_faces = [(pids["face_pids"], "myface")]
     target = tmp_path / "composite.json"
     monkeypatch.setattr(main_window, "ask_save_mesh_file",

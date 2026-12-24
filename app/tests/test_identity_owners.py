@@ -10,11 +10,11 @@ import cadquery as cq
 import gmsh
 import pytest
 
-from converter import assembly_to_modeldata, part_to_modeldata
+from converter import convert_assembly_to_modeldata, convert_part_to_modeldata
 from importer import step_importer
 from mesher.identity_owners import (
-    IdentityOwner, IdentityOwnerError, build_owner_map, compound_of,
-    import_into_gmsh, model_leaves, _maps)
+    IdentityOwner, IdentityOwnerError, build_owner_map, build_compound,
+    import_into_gmsh, list_model_leaves, _maps)
 
 NIST_AP203 = os.path.join(os.path.dirname(__file__), "models",
                           "AP203 with PMI", "nist_ctc_01_asme1_ap203.stp")
@@ -38,12 +38,12 @@ class _Session:
     """A Gmsh session with the model imported as the mesher imports it."""
 
     def __init__(self, model, gmsh_leaves=None):
-        self.leaves = model_leaves(model)
-        self.compound = compound_of(self.leaves)
+        self.leaves = list_model_leaves(model)
+        self.compound = build_compound(self.leaves)
         gmsh.initialize()
         gmsh.option.setNumber("General.Terminal", 0)
         gmsh.model.add("t")
-        import_into_gmsh(compound_of(gmsh_leaves) if gmsh_leaves
+        import_into_gmsh(build_compound(gmsh_leaves) if gmsh_leaves
                          else self.compound)
 
     def map(self, owners):
@@ -65,7 +65,7 @@ def _all_ids(part, path):
 
 def test_every_converter_id_of_a_part_maps_to_its_own_entity():
     model = _bracket()
-    part = part_to_modeldata(model, name="m")
+    part = convert_part_to_modeldata(model, name="m")
     with _Session(model) as s:
         owners = _all_ids(part, ())
         result = s.map(owners)
@@ -75,7 +75,7 @@ def test_every_converter_id_of_a_part_maps_to_its_own_entity():
 
 def test_an_assembly_with_one_part_twice_maps_each_instance():
     model = _twice()
-    md = assembly_to_modeldata(model)
+    md = convert_assembly_to_modeldata(model)
     owners = [IdentityOwner(f"Part {i}", (i,)) for i in range(3)]
     for i, comp in enumerate(md.ChildComponents):
         owners += _all_ids(comp.ChildModelData, (i,))
@@ -97,9 +97,9 @@ def test_vertices_of_a_model_with_pmi_wires_map_to_their_own_points():
     model = step_importer.read(NIST_AP203)
     if isinstance(model, cq.Assembly):
         parts = [(c.ChildModelData, (i,)) for i, c in
-                 enumerate(assembly_to_modeldata(model).ChildComponents)]
+                 enumerate(convert_assembly_to_modeldata(model).ChildComponents)]
     else:
-        parts = [(part_to_modeldata(model, name="m"), ())]
+        parts = [(convert_part_to_modeldata(model, name="m"), ())]
     assert sum(len(p.VertexList) for p, _ in parts) == 433   # no merge
     owners = [IdentityOwner(f"{path}:V{i}", path, f"V{i}")
               for part, path in parts for i in range(len(part.VertexList))]
@@ -133,7 +133,7 @@ def test_free_shapes_before_a_solid_keep_the_map(parts):
         asm.add(shape, name=f"{name}{i}")
     owners = []
     for i in range(len(parts)):
-        leaf = model_leaves(asm)[i]
+        leaf = list_model_leaves(asm)[i]
         m = _maps(leaf.shape)
         owners += [IdentityOwner(f"{i}:{l}{k}", (i,), f"{l}{k}")
                    for d, l in enumerate("VEF") for k in range(m[d].Extent())]
@@ -147,7 +147,7 @@ def test_a_part_of_two_touching_boxes_keeps_all_its_edges():
     # and each face lists its own.
     a = cq.Workplane().box(2, 2, 2).val()
     b = cq.Workplane().box(2, 2, 2).translate((2, 0, 0)).val()
-    part = part_to_modeldata(cq.Compound.makeCompound([a, b]), name="m")
+    part = convert_part_to_modeldata(cq.Compound.makeCompound([a, b]), name="m")
     used = {e for f in part.FaceList for e in f.EdgeList}
     assert len(part.EdgeList) == 24
     assert used == set(range(24))
@@ -155,13 +155,13 @@ def test_a_part_of_two_touching_boxes_keeps_all_its_edges():
 
 def test_a_workplane_with_two_shapes_numbers_both():
     wp = cq.Workplane().newObject([_box().val(), _box().translate((0, 9, 0)).val()])
-    part = part_to_modeldata(wp, name="m")
+    part = convert_part_to_modeldata(wp, name="m")
     assert len(part.FaceList) == 12
 
 
 def test_a_gmsh_numbering_that_differs_stops_the_run():
     model = _twice()
-    leaves = model_leaves(model)
+    leaves = list_model_leaves(model)
     with _Session(model, gmsh_leaves=list(reversed(leaves))) as s:
         with pytest.raises(IdentityOwnerError, match="not the same entity"):
             s.map([IdentityOwner("Face 1", (0,), "F0")])
@@ -214,11 +214,11 @@ def test_each_converter_id_is_the_mesher_entity_with_that_index(make):
     from OCP.TopoDS import TopoDS
     model = make()
     if isinstance(model, cq.Assembly):
-        md = assembly_to_modeldata(model)
+        md = convert_assembly_to_modeldata(model)
         parts = [c.ChildModelData for c in md.ChildComponents]
     else:
-        parts = [part_to_modeldata(model, name="m")]
-    leaves = model_leaves(model)
+        parts = [convert_part_to_modeldata(model, name="m")]
+    leaves = list_model_leaves(model)
     assert len(leaves) == len(parts)
     for part, leaf in zip(parts, leaves):
         if isinstance(model, cq.Assembly):   # the converter's local frame
@@ -250,7 +250,7 @@ def test_an_instance_with_its_own_shape_and_children_still_meshes():
     mesher, stats = create_mesh(asm, "tet4", 2.0)
     try:
         # The root's own shape is leaf (); the child's owners still map.
-        result = mesher._owner_map([IdentityOwner("Part 1", (0,)),
+        result = mesher._build_owner_map([IdentityOwner("Part 1", (0,)),
                                     IdentityOwner("Face 1", (0,), "F0")])
     finally:
         mesher.finalize()

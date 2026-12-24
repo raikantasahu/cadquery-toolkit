@@ -13,7 +13,7 @@ field names (camelCase). The public converter functions in
 `converter.converter` are responsible for repackaging those dicts into
 typed CADModelData / Vertex / Edge / Face / Volume / Body instances.
 
-There is no public API here. Use `converter.part_to_modeldata` instead.
+There is no public API here. Use `converter.convert_part_to_modeldata` instead.
 """
 
 import hashlib
@@ -124,7 +124,7 @@ class _FreeCADShape:
         with tempfile.NamedTemporaryFile(suffix=".brep", delete=False) as tmp:
             brep_file = tmp.name
         try:
-            self._cq_shape().exportBrep(brep_file)
+            self._get_cq_shape().exportBrep(brep_file)
             shape = Part.Shape()
             shape.importBrep(brep_file)
             return shape
@@ -132,7 +132,7 @@ class _FreeCADShape:
             if os.path.exists(brep_file):
                 os.remove(brep_file)
 
-    def _cq_shape(self):
+    def _get_cq_shape(self):
         """Return the underlying CadQuery Shape for the input object.
 
         A Workplane with two or more shapes gives their compound, as the
@@ -328,7 +328,7 @@ class _FreeCADShape:
         for solid_index, solid in enumerate(self.freecad_shape.Solids):
             self.volumes_list.append({
                 "persistentID": f"S{solid_index}",
-                "faceList": self._solid_face_indices(solid),
+                "faceList": self._list_solid_face_indices(solid),
             })
 
         if self.volumes_list:
@@ -337,7 +337,7 @@ class _FreeCADShape:
                 "volumeList": list(range(len(self.volumes_list))),
             })
 
-    def _solid_face_indices(self, solid) -> List[int]:
+    def _list_solid_face_indices(self, solid) -> List[int]:
         """Indices (into ``faces_list`` / ``_face_objects``) of the faces that
         belong to ``solid``, matched by shared underlying topology (isSame).
 
@@ -361,7 +361,7 @@ class _FreeCADShape:
     # Mass properties
     # ------------------------------------------------------------------
 
-    def _center_of_mass(self):
+    def _compute_center_of_mass(self):
         shape = self.freecad_shape
         try:
             com = shape.CenterOfMass
@@ -402,7 +402,7 @@ class _FreeCADShape:
                 volume = 0.0
 
         # Center of mass
-        center_of_mass = self._center_of_mass()
+        center_of_mass = self._compute_center_of_mass()
 
         # Moments of inertia
         try:

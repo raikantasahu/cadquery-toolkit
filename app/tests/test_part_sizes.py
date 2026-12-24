@@ -11,7 +11,7 @@ import pytest
 from mesh_step_model import _parse_part_sizes
 from mesher import create_mesh
 from mesher.gmsh_mesher import (
-    MeshValidationError, RefinementSpec, sag_tol_to_elements_per_circle)
+    MeshValidationError, RefinementSpec, convert_sag_tol_to_elements_per_circle)
 from mesher.part_sizes import PartSize, PartSizeError
 
 
@@ -62,7 +62,7 @@ def test_each_part_gets_the_mesh_that_it_gets_alone(mesh_type):
         _counts(_plate(), 20.0, 0.01, mesh_type=mesh_type)[0][0], rel=0.1)
     alone = _counts(_pin(), 2.0, 0.01, mesh_type=mesh_type)[0]
     assert pin[0] == pytest.approx(alone[0], rel=0.1)
-    assert pin[1] == alone[1] >= sag_tol_to_elements_per_circle(0.01)
+    assert pin[1] == alone[1] >= convert_sag_tol_to_elements_per_circle(0.01)
 
 
 def test_one_size_for_the_assembly_loses_the_sag_tolerance_of_a_small_part():
@@ -70,7 +70,7 @@ def test_one_size_for_the_assembly_loses_the_sag_tolerance_of_a_small_part():
     # is larger than the edge length that the tolerance needs.
     _, pin = _counts(_plate_and_pin(), 20.0, 0.01)
 
-    assert pin[1] < sag_tol_to_elements_per_circle(0.01)
+    assert pin[1] < convert_sag_tol_to_elements_per_circle(0.01)
 
 
 def test_the_parts_can_have_different_sag_tolerances():

@@ -12,9 +12,9 @@ import json
 import numpy as np
 
 from app_core import AppCore
-from mesh_parts import mesh_part_labels, split_grid_by_part
+from mesh_parts import list_mesh_part_labels, split_grid_by_part
 from mesher import create_mesh, save_mesh_meshdata_json
-from mesher.meshdata_reader import meshdata_to_pyvista
+from mesher.meshdata_reader import convert_meshdata_to_pyvista
 from models.assemblies import get_assembly_function
 
 
@@ -27,7 +27,7 @@ def _core(model, name):
 def _part_cell_counts(grid):
     """Per-part cell counts, sorted (partition compared up to ordering)."""
     pi = np.asarray(grid.cell_data["part_index"])
-    n = len(mesh_part_labels(grid))
+    n = len(list_mesh_part_labels(grid))
     return sorted(np.bincount(pi, minlength=n).tolist())
 
 
@@ -41,7 +41,7 @@ def test_live_and_loaded_describe_same_parts(tmp_path):
     core = _core(model, "bolted")
     mesher, _ = create_mesh(model, "tet4", 5.0)
     try:
-        live = mesher.get_pyvista_mesh(part_labels=core.part_labels())
+        live = mesher.get_pyvista_mesh(part_labels=core.get_part_labels())
         live_counts = _part_cell_counts(live)
         out = str(tmp_path / "bolted.json")
         save_mesh_meshdata_json(mesher, out, owner="bolted")
@@ -50,9 +50,9 @@ def test_live_and_loaded_describe_same_parts(tmp_path):
 
     with open(out, encoding="utf-8") as f:
         data = json.load(f)
-    loaded = meshdata_to_pyvista(data)
+    loaded = convert_meshdata_to_pyvista(data)
 
-    assert len(mesh_part_labels(loaded)) == len(mesh_part_labels(live)) == 3
+    assert len(list_mesh_part_labels(loaded)) == len(list_mesh_part_labels(live)) == 3
     assert _part_cell_counts(loaded) == live_counts
 
 
@@ -66,7 +66,7 @@ def test_save_is_unaffected_by_viewer_split(tmp_path):
         before = str(tmp_path / "before.json")
         save_mesh_meshdata_json(mesher, before, owner="bolted")
         # The viewer-side operations this feature adds — must not touch save:
-        grid = mesher.get_pyvista_mesh(part_labels=core.part_labels())
+        grid = mesher.get_pyvista_mesh(part_labels=core.get_part_labels())
         split_grid_by_part(grid)
         after = str(tmp_path / "after.json")
         save_mesh_meshdata_json(mesher, after, owner="bolted")

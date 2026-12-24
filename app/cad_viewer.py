@@ -580,7 +580,7 @@ class CADViewer:
         print(f"\nScreenshot saved to: {screenshot_path}")
         self.plotter.close()
 
-    def screenshot(self, filename: str) -> None:
+    def save_screenshot(self, filename: str) -> None:
         """
         Save a screenshot of the current view.
 

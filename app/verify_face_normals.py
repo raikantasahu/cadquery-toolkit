@@ -12,7 +12,7 @@ import sys
 from collections import defaultdict
 
 
-def _newell(ns, pos):
+def _compute_newell_normal(ns, pos):
     nx = ny = nz = 0.0
     k = len(ns)
     for i in range(k):
@@ -49,7 +49,7 @@ def check(path):
             continue
         total += 1
         cx, cy, cz = cent[next(iter(common))]
-        nx, ny, nz = _newell(fn, pos)
+        nx, ny, nz = _compute_newell_normal(fn, pos)
         fc = [sum(pos[t][i] for t in fn) / len(fn) for i in range(3)]
         if nx * (fc[0] - cx) + ny * (fc[1] - cy) + nz * (fc[2] - cz) < 0:
             inward += 1

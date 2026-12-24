@@ -457,7 +457,7 @@ class MainWindow(QMainWindow):
         if not self._sync_core_model():
             return None
         try:
-            return self._core.model_data()
+            return self._core.get_model_data()
         except Exception as e:
             messages.show_error(
                 self, "Conversion Error", f"Failed to convert model:\n{e}")
@@ -625,7 +625,7 @@ class MainWindow(QMainWindow):
             return
 
         ugrid = self._core.mesh_object.get_pyvista_mesh(
-            part_labels=self._core.part_labels())
+            part_labels=self._core.get_part_labels())
 
         self._set_busy(True)
         self.status_label.setText(
@@ -674,7 +674,7 @@ class MainWindow(QMainWindow):
 
     def _on_menu_show_stats(self) -> None:
         """Handle Mesh > Show Stats"""
-        stats = self._core.mesh_stats()
+        stats = self._core.get_mesh_stats()
         if stats is None:
             return
         MeshStatsDialog(stats, self).exec()

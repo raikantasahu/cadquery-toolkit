@@ -22,7 +22,7 @@ import argparse
 from pathlib import Path
 
 from assembly import load_assembly
-from converter import assembly_to_modeldata
+from converter import convert_assembly_to_modeldata
 from exporter import cadmodeldata_exporter, step_exporter
 
 
@@ -70,7 +70,7 @@ def main():
     if args.view:
         # Convert once if we haven't already; the viewer reads the envelope.
         if model_data is None:
-            model_data = assembly_to_modeldata(assy)
+            model_data = convert_assembly_to_modeldata(assy)
         from model.tessellation import create_polydata_from_model_data
         from viewer import show_pyvista
         show_pyvista(

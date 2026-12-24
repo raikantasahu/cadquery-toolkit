@@ -6,15 +6,15 @@ the split it drives are unit-testable headlessly and the display code in
 
 The grids these operate on carry, per cell, a 0-based ``part_index`` and a
 parallel ``part_labels`` field-data list — written by the producers
-``mesher.gmsh_mesher.gmsh_to_pyvista`` (live) and
-``mesher.meshdata_reader.meshdata_to_pyvista`` (loaded).
+``mesher.gmsh_mesher.convert_gmsh_to_pyvista`` (live) and
+``mesher.meshdata_reader.convert_meshdata_to_pyvista`` (loaded).
 """
 from typing import List, Tuple
 
 import numpy as np
 
 
-def mesh_part_labels(ugrid) -> List[str]:
+def list_mesh_part_labels(ugrid) -> List[str]:
     """Per-part labels carried on a volumetric grid, or ``[]`` if untagged.
 
     The viewer offers per-part hide/show only when ``len(...) > 1`` (an
@@ -34,7 +34,7 @@ def split_grid_by_part(ugrid) -> List[Tuple[str, object]]:
     a single part, returns one ``(label, ugrid)`` over the whole grid (the Part
     case — the caller then renders a single actor with no checkboxes).
     """
-    labels = mesh_part_labels(ugrid)
+    labels = list_mesh_part_labels(ugrid)
     part_index = ugrid.cell_data.get("part_index")
     if part_index is None or len(labels) <= 1:
         return [(labels[0] if labels else "Part 1", ugrid)]

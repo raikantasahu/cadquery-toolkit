@@ -1,7 +1,7 @@
 """Edge-Identity-and-Picking P1 — edges surfaced + the E# -> anchor bridge.
 
 Headless, pure-data tests (no display, no gmsh): edges are surfaced on the
-per-part geometry with stable contiguous E# ids (T0), anchor_for_pick bridges an
+per-part geometry with stable contiguous E# ids (T0), find_anchor_for_pick bridges an
 E# to an edge anchor (T1), the ids are repeatable (T3), and the headless
 inventory lists them (T5). The resolve round trip is test_edge_resolve.py (T2).
 
@@ -17,7 +17,7 @@ from helpers import cadmodeldata
 from models.parts import get_part_function
 from models.assemblies import get_assembly_function
 from model.tessellation import (
-    anchor_for_pick, create_polydatas_per_part, edge_lines_polydata)
+    find_anchor_for_pick, create_polydatas_per_part, build_edge_lines_polydata)
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -71,7 +71,7 @@ def test_assembly_edges_global_contiguous():
     assert all_pids == [f"E{i}" for i in range(len(all_pids))]
 
 
-# ── T1 — anchor_for_pick bridges E# to an edge anchor ───────────────────────
+# ── T1 — find_anchor_for_pick bridges E# to an edge anchor ───────────────────────
 
 def test_edge_anchor_shape_and_on_edge():
     for md in (_box_md(), _cyl_md()):
@@ -80,7 +80,7 @@ def test_edge_anchor_shape_and_on_edge():
             pts = np.asarray(fd["edge_points"]).reshape(-1, 3)
             offs = np.asarray(fd["edge_offsets"])
             for i, pid in enumerate(_edge_pids(pd)):
-                a = anchor_for_pick(md, pid)
+                a = find_anchor_for_pick(md, pid)
                 assert a and a["kind"] == "edge"
                 samples = a["samples"]
                 assert len(samples) >= 2
@@ -93,10 +93,10 @@ def test_edge_anchor_shape_and_on_edge():
 
 def test_unknown_edge_pid_misses():
     md = _box_md()
-    assert anchor_for_pick(md, "E9999") is None
+    assert find_anchor_for_pick(md, "E9999") is None
 
 
-# ── P2 viewer data — edge_lines_polydata (the pickable line geometry) ───────
+# ── P2 viewer data — build_edge_lines_polydata (the pickable line geometry) ───────
 
 def test_edge_lines_polydata_maps_cells_to_pids():
     """The toolkit-free builder the edge picker renders: one polyline cell per edge,
@@ -108,7 +108,7 @@ def test_edge_lines_polydata_maps_cells_to_pids():
         fd["edge_offsets"])
     epids = [str(v) for v in fd["edge_pids"]]
 
-    lines = edge_lines_polydata(ep, eo, epids)
+    lines = build_edge_lines_polydata(ep, eo, epids)
     assert lines.n_cells == len(epids) == 12
     cell_edge_index = np.asarray(lines.cell_data["edge_index"])
     out_pids = [str(p) for p in lines.field_data["edge_pids"]]

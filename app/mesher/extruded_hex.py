@@ -17,7 +17,7 @@ from collections import namedtuple
 import gmsh
 import numpy as np
 
-from .gmsh_mesher import MeshValidationError, sag_tol_to_elements_per_circle
+from .gmsh_mesher import MeshValidationError, convert_sag_tol_to_elements_per_circle
 
 logger = logging.getLogger(__name__)
 
@@ -56,12 +56,12 @@ class ExtrudedHexBuilder:
         entities (see :meth:`_build_extruded_mesh`).
 
         For a true prism the extruded mesh reproduces the solid; for a
-        non-prismatic pick :meth:`_extrusion_topology` raises (the cap face is an
+        non-prismatic pick :meth:`_build_extrusion_topology` raises (the cap face is an
         input, not detected). occ.extrude is avoided because its ``numElements``
         is only a soft hint gmsh's 3D mesher ignores (non-uniform layering).
         """
         cap_tag = self._cap_tag()
-        topo = self._extrusion_topology(cap_tag)
+        topo = self._build_extrusion_topology(cap_tag)
 
         # Mesh the cap with quads (+ optional sag), then clear every other
         # entity so only the cap mesh survives — classified on the ORIGINAL cap
@@ -84,7 +84,7 @@ class ExtrudedHexBuilder:
             cap_tag, topo, max(1, int(self.extrusion.num_layers)))
 
     @staticmethod
-    def _boundary_tags(dim: int, tag: int) -> list:
+    def _get_boundary_tags(dim: int, tag: int) -> list:
         """abs() tags of the (dim-1) boundary entities of (dim, tag)."""
         return [abs(t) for _, t in
                 gmsh.model.getBoundary([(dim, tag)], oriented=False)]
@@ -98,7 +98,7 @@ class ExtrudedHexBuilder:
         Clearing a face leaves its boundary curves/points untouched, so the
         cap's shared boundary survives.
         """
-        cap_edges = set(self._boundary_tags(2, cap_tag))
+        cap_edges = set(self._get_boundary_tags(2, cap_tag))
         # Recursive boundary so a closed edge's seam vertex (e.g. a hole circle)
         # is kept, not cleared (it carries a cap mesh node).
         cap_verts = set(abs(t) for dim, t in gmsh.model.getBoundary(
@@ -266,9 +266,9 @@ class ExtrudedHexBuilder:
         if extrusion.cap_face is None:
             raise MeshValidationError(
                 "extrusion needs a cap face: cap_face_at (centroid) or cap_face.")
-        return self._surface_tag_for_pid(extrusion.cap_face)
+        return self._find_surface_tag_for_pid(extrusion.cap_face)
 
-    def _surface_tag_for_pid(self, pid: str) -> int:
+    def _find_surface_tag_for_pid(self, pid: str) -> int:
         """Map a CADModelData face PersistentID ('F{n}') to its gmsh tag (n+1)."""
         if not (isinstance(pid, str) and pid[:1].upper() == "F"
                 and pid[1:].isdigit()):
@@ -281,12 +281,12 @@ class ExtrudedHexBuilder:
         return tag
 
     @staticmethod
-    def _face_param_mid(tag: int) -> list:
+    def _get_face_param_mid(tag: int) -> list:
         """Parametric midpoint [u, v] of a surface, for getNormal sampling."""
         pmin, pmax = gmsh.model.getParametrizationBounds(2, tag)
         return [(pmin[0] + pmax[0]) / 2.0, (pmin[1] + pmax[1]) / 2.0]
 
-    def _extrusion_topology(self, cap_tag: int) -> "_ExtrudeTopo":
+    def _build_extrusion_topology(self, cap_tag: int) -> "_ExtrudeTopo":
         """Resolve the extrusion topology from the cap face (on the solid).
 
         Returns an ``_ExtrudeTopo``: the volume, the opposite (target) face,
@@ -311,14 +311,14 @@ class ExtrudedHexBuilder:
                 f"cap face must be planar to extrude; got '{cap_type}'. Pick a "
                 f"flat face (extruding a curved face is not supported).")
         n_cap = np.asarray(
-            gmsh.model.getNormal(cap_tag, self._face_param_mid(cap_tag))[:3],
+            gmsh.model.getNormal(cap_tag, self._get_face_param_mid(cap_tag))[:3],
             dtype=float)
         n_cap /= np.linalg.norm(n_cap)
         cap_com = np.asarray(gmsh.model.occ.getCenterOfMass(2, cap_tag))
 
         vol, vol_faces = None, []
         for _, vt in gmsh.model.getEntities(3):
-            faces = self._boundary_tags(3, vt)
+            faces = self._get_boundary_tags(3, vt)
             if cap_tag in faces:
                 vol, vol_faces = vt, faces
                 break
@@ -334,7 +334,7 @@ class ExtrudedHexBuilder:
             if ft == cap_tag or gmsh.model.getType(2, ft) != "Plane":
                 continue
             fn = np.asarray(
-                gmsh.model.getNormal(ft, self._face_param_mid(ft))[:3],
+                gmsh.model.getNormal(ft, self._get_face_param_mid(ft))[:3],
                 dtype=float)
             fn /= np.linalg.norm(fn)
             # Parallel-only: require the face normal ∥ d. A slanted opposite
@@ -363,16 +363,16 @@ class ExtrudedHexBuilder:
 
         q = np.asarray(gmsh.model.occ.getCenterOfMass(2, opp))
         m = np.asarray(
-            gmsh.model.getNormal(opp, self._face_param_mid(opp))[:3], dtype=float)
+            gmsh.model.getNormal(opp, self._get_face_param_mid(opp))[:3], dtype=float)
         m /= np.linalg.norm(m)
 
         # cap↔opposite correspondence from the solid's boundary topology.
-        opp_edges = set(self._boundary_tags(2, opp))
+        opp_edges = set(self._get_boundary_tags(2, opp))
         corr_edge = {}
-        for e in self._boundary_tags(2, cap_tag):
+        for e in self._get_boundary_tags(2, cap_tag):
             sides = [f for f in gmsh.model.getAdjacencies(1, e)[0]
                      if f != cap_tag]
-            oes = ([x for x in self._boundary_tags(2, sides[0])
+            oes = ([x for x in self._get_boundary_tags(2, sides[0])
                     if x in opp_edges] if sides else [])
             if not sides or not oes:
                 raise MeshValidationError(
@@ -390,7 +390,7 @@ class ExtrudedHexBuilder:
         for v in cap_verts:
             sides = [c for c in gmsh.model.getAdjacencies(0, v)[0]
                      if c not in cap_eset]
-            ovs = ([x for x in self._boundary_tags(1, sides[0])
+            ovs = ([x for x in self._get_boundary_tags(1, sides[0])
                     if x != v] if sides else [])
             if not sides or not ovs:
                 raise MeshValidationError(
@@ -410,7 +410,7 @@ class ExtrudedHexBuilder:
         regions stay at ``element_size``. This gives geometric fidelity on
         holes/fillets without uniformly refining the whole cap.
         """
-        n_per_circle = sag_tol_to_elements_per_circle(sag)
+        n_per_circle = convert_sag_tol_to_elements_per_circle(sag)
         curved, sizes = [], []
         for _, etag in gmsh.model.getBoundary([(2, cap_tag)], oriented=False):
             etag = abs(etag)
