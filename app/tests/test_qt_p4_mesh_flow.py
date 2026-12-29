@@ -203,7 +203,8 @@ class ScriptedSettings:
         self.results = list(results)
         self.calls = []
 
-    def __call__(self, parent, cap_face_pid=None, refinements=None, initial=None):
+    def __call__(self, parent, cap_face_pid=None, refinements=None, initial=None,
+                 part_labels=None):
         self.calls.append({'cap_face_pid': cap_face_pid,
                            'refinements': [dict(r) for r in refinements or []],
                            'initial': initial})

@@ -38,7 +38,7 @@ _PICK_RESULTS = {
 
 
 def pick_entities(parent, model_data, kind="face", single=True,
-                  initial=None, title=None):
+                  initial=None, title=None, only_part=None):
     """Open the 3D viewer to pick mesh entities of ``kind`` from ``model_data``.
 
     Args:
@@ -50,6 +50,7 @@ def pick_entities(parent, model_data, kind="face", single=True,
             returns a list of ``(pid, label)``.
         initial: Optional list of ``(pid, label)`` to pre-highlight.
         title: Optional window title; defaults from ``kind``/``single``.
+        only_part: Optional index of the one part to show and pick from.
 
     Returns:
         ``(pid, label)`` or None when ``single``; otherwise a list (possibly
@@ -62,7 +63,8 @@ def pick_entities(parent, model_data, kind="face", single=True,
         )
 
     viewer = ModelViewer()
-    if not viewer.set_mesh_from_dict(model_data, with_face_index=True):
+    if not viewer.set_mesh_from_dict(model_data, with_face_index=True,
+                                     only_part=only_part):
         return None if single else []
 
     if title is None:

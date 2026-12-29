@@ -66,6 +66,7 @@ class ModelViewer:
 
     def set_mesh_from_dict(
         self, data: Dict[str, Any], with_face_index: bool = False,
+        only_part: Optional[int] = None,
     ) -> bool:
         """
         Load mesh from a CAD_ModelData or MeshData dictionary.
@@ -82,6 +83,8 @@ class ModelViewer:
             with_face_index: When True (CAD_ModelData only), tag each
                 triangle with its parent face PID so the viewer can
                 support face picking. Ignored for MeshData.
+            only_part: Index of the one part to show and pick from
+                (CAD_ModelData only). The PIDs stay those of the full model.
 
         Returns:
             True if successful, False otherwise.
@@ -106,6 +109,8 @@ class ModelViewer:
                 # needed for picking, so it tracks with_face_index.
                 self._parts = create_polydatas_per_part(
                     data, with_face_index=with_face_index)
+                if only_part is not None:
+                    self._parts = [self._parts[only_part]]
                 self._is_volumetric = False
             info = self.get_mesh_info()
             self._notify(self.on_mesh_loaded, info)

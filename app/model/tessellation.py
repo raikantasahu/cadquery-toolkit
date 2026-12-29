@@ -427,6 +427,20 @@ def find_anchor_for_pick(data: Dict[str, Any], pid: str):
     return None
 
 
+def find_part_of_pick(data: Dict[str, Any], pid: str) -> Optional[int]:
+    """The index of the part that owns a picked ``F#``/``V#``/``E#`` PID.
+
+    The index is that of ``create_polydatas_per_part``. None if the PID is not
+    found.
+    """
+    for part_index, (_label, pd) in enumerate(
+            create_polydatas_per_part(data, with_face_index=True)):
+        for key in ("face_pids", "vertex_pids", "edge_pids"):
+            if key in pd.field_data and pid in map(str, pd.field_data[key]):
+                return part_index
+    return None
+
+
 def build_edge_lines_polydata(edge_points, edge_offsets, edge_pids) -> pv.PolyData:
     """Pickable line PolyData from the flat edge buffers ``_emit_part`` surfaces.
 

@@ -111,7 +111,8 @@ Today a part entry holds only a size and a sag tolerance:
   composite XML and JSON, and `.msh`. The owners resolve as today.
 
 ## Out of scope
-- **The GUI, `app_core` and `app_cli`.** `mesh.parts` exists only in the STEP
+- **The GUI, `app_core` and `app_cli`.** *(The GUI and `app_core`: done later, in
+  `Part-Mesh-Controls-GUI`.)* `mesh.parts` exists only in the STEP
   CLI. RSA uses this CLI.
 - **A contact refinement together with part controls.** To refine both sides of
   a contact, give each of the two parts a `localRefinement` at the contact.

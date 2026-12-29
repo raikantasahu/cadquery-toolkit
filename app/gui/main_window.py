@@ -24,6 +24,7 @@ from gui import messages
 from gui.entity_picker import pick_entities
 from gui.file_dialogs import ask_export_file, ask_save_mesh_file
 from gui.mesh_settings import ask_mesh_settings
+from gui.part_settings import ask_part_settings
 from gui.model_builder import ModelBuilder
 from gui.selection_editor import edit_selection
 from gui.step_import_panel import StepImportPanel
@@ -533,6 +534,42 @@ class MainWindow(QMainWindow):
             initial=[current] if current else [],
         )
 
+    def _edit_part_controls(self, part, label, mesh_config) -> dict:
+        """Run the dialog for the own mesh controls of one part.
+
+        Returns the own controls of all the parts; unchanged on Cancel. The
+        pickers show this part only, so a face on a contact can be picked too.
+        """
+        controls = mesh_config['parts'].get(part, {})
+        while True:
+            result = ask_part_settings(self, label, controls, mesh_config)
+            if result is None:
+                return mesh_config['parts']
+            controls, action = result
+            if action == 'ok':
+                break
+            kind = {'pick_cap': 'face', 'add_vertex': 'vertex',
+                    'add_edge': 'edge'}[action]
+            cap_face = controls.get('extrusion', {}).get('cap_face')
+            picked = pick_entities(
+                self, self._get_current_model_data(), kind=kind, single=True,
+                title=("Pick Cap Face" if action == 'pick_cap'
+                       else f"Pick Refinement {kind.capitalize()}"),
+                initial=([(cap_face, "Cap Face")]
+                         if action == 'pick_cap' and cap_face else []),
+                only_part=part)
+            if picked is None:
+                continue
+            if action == 'pick_cap':
+                controls['extrusion']['cap_face'] = picked[0]
+            else:
+                controls.setdefault('refinements', []).append({
+                    'scope': 'local', f'{kind}_pid': picked[0],
+                    f'{kind}_label': picked[1],
+                    'fine_size': 0.5, 'radius': 2.0,
+                })
+        return {**mesh_config['parts'], part: controls}
+
     def _handle_menu_create_mesh(self) -> None:
         """Handle Mesh > Create Mesh"""
         if not HAS_GMSH:
@@ -540,6 +577,14 @@ class MainWindow(QMainWindow):
                 self, "Missing Dependency",
                 "Gmsh is not installed.\nRun: pip install gmsh")
             return
+
+        # Sync the active model into the core before the dialog, which shows the
+        # names of the parts. The core also resolves the cap face and the
+        # refinement anchors geometrically from mesh_config.
+        model_data = self._get_current_model_data()
+        if model_data is None:
+            return
+        part_labels = self._core.get_part_labels() or []
 
         # Settings dialog loop. ``state`` starts from the persisted last-used
         # settings, so they are restored across invocations for the same model
@@ -551,7 +596,8 @@ class MainWindow(QMainWindow):
             cap_pid = self._cap_face[0] if self._cap_face else None
             mesh_config = ask_mesh_settings(
                 self, cap_face_pid=cap_pid,
-                refinements=self._refinements, initial=state)
+                refinements=self._refinements, initial=state,
+                part_labels=part_labels)
             if mesh_config is None:
                 self.status_label.setText("Mesh creation cancelled")
                 return
@@ -586,15 +632,26 @@ class MainWindow(QMainWindow):
                     })
                 state = mesh_config
                 continue
+            if action == 'pick_part':
+                picked = pick_entities(self, model_data, kind="face",
+                                       single=True, title="Pick Part")
+                if picked is not None:
+                    part = self._core.find_part_index(picked[0])
+                    mesh_config['parts'].setdefault(part, {})
+                    mesh_config['selected_part'] = part
+                state = mesh_config
+                continue
+            if action == 'edit_part':
+                part = mesh_config['selected_part']
+                mesh_config['parts'] = self._edit_part_controls(
+                    part, part_labels[part], mesh_config)
+                state = mesh_config
+                continue
             break
 
-        # Persist the accepted settings for the next invocation (same model).
+        # Persist the accepted settings for the next invocation (same model),
+        # with the own controls of the parts.
         self._mesh_settings = mesh_config
-
-        # Sync the active model into the core; it resolves the cap face and
-        # refinement anchors geometrically from mesh_config and meshes.
-        if self._get_current_model_data() is None:
-            return
 
         self.status_label.setText("Generating mesh...")
         QApplication.processEvents()

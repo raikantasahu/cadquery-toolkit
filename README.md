@@ -293,6 +293,12 @@ The PyVista viewer used by **Model → View** and `visualize.py`.
 in the same viewer; statistics are available from **Mesh → Show Stats**.
 #### Mesh Settings
 ![Mesh settings dialog](docs/screenshots/Create-Mesh-Settings.png)
+#### Mesh Settings of single parts
+For an assembly, the **Part Settings** tab gives a part its own mesh type, element
+size, sag tolerance, extrusion and refinements. The list is empty at first. Add a
+part with **Pick Part…** (3D viewer) or **Add Part** (by name), and then use
+**Edit Part…**. A control of a part overrides the one
+for all parts.
 #### Mesh Settings with Extrusion
 ![Mesh settings with extrusion dialog](docs/screenshots/Create-Mesh-Settings-Extrusion.png)
 #### Mesh of Parametric Gear

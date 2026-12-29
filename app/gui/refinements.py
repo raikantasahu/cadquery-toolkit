@@ -13,6 +13,8 @@ ROUND_TRIP_ACTIONS = (
     'add_contact',       # pick a vertex, add a contact refinement region
     'add_local_edge',    # pick an edge, add a local refinement region
     'add_contact_edge',  # pick an edge, add a contact refinement region
+    'pick_part',         # pick a part, add its row in the Part Settings tab
+    'edit_part',         # edit the own controls of the selected part
 )
 
 # Refinement-region table columns. The anchor is a vertex (V#) or edge (E#)
@@ -61,6 +63,25 @@ def convert_row_to_region(row):
         region['vertex_pid'] = row[COL_ANCHOR]
         region['vertex_label'] = row[COL_LABEL]
     return region
+
+
+def build_part_row(label, controls):
+    """The Part Settings table cells of one part: Part, Type, Size, Sag, Extrusion and
+    Refinements. "(all)" means the control for all parts. An extruded part does
+    not use the refinements for all parts."""
+    def _format_number(key):
+        return f"{controls[key]:g}" if key in controls else "(all)"
+    extrusion = controls.get('extrusion')
+    regions = controls.get('refinements')
+    return [
+        label,
+        controls.get('mesh_type') or ("hex8" if extrusion else "(all)"),
+        _format_number('element_size'),
+        _format_number('relative_sag_tolerance'),
+        (f"{extrusion['cap_face']}, {extrusion['num_layers']} layers"
+         if extrusion else "(all)"),
+        str(len(regions)) if regions else "none" if extrusion else "(all)",
+    ]
 
 
 def build_mesh_settings_values(*, action, mesh_type, element_size, sag_enabled,

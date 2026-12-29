@@ -10,6 +10,8 @@ See docs/plans/Core-UI-Separation.md.
 """
 import inspect
 import logging
+import re
+from dataclasses import replace
 from typing import Optional
 
 import cadquery as cq
@@ -19,13 +21,16 @@ from exporter import cadmodeldata_exporter, step_exporter
 from mesher import (
     HAS_GMSH, create_mesh, save_mesh_json, save_mesh_meshdata_json,
     save_mesh_composite_meshdata_json, ExtrusionSpec, RefinementSpec,
+    MESH_TYPES, MeshConfig, MeshValidationError,
 )
 from mesher import save_mesh as _save_mesh_native
 from model.tessellation import (
-    find_anchor_for_pick, create_polydatas_per_part, enumerate_part_labels,
+    find_anchor_for_pick, find_part_of_pick, create_polydatas_per_part,
+    enumerate_part_labels,
 )
 from models.parts import get_all_parts
 from models.assemblies import get_all_assemblies
+from part_controls import PartControls, build_part_configs, list_part_leaves
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +39,20 @@ class AppError(Exception):
     """A core operation failed for a user-facing reason (no model, an
     unresolved cap face / refinement vertex, missing gmsh). Wrappers turn it
     into a dialog (GUI) or stderr + nonzero exit (CLI)."""
+
+
+def _put_part_labels(message: str, label_of: dict) -> str:
+    """Replace each component path of a part (``part [2]``) by its label.
+
+    ``label_of`` maps a path to a label. Other messages print lists of Gmsh
+    tags, so only a path after "part", "parts" or "and" is replaced.
+    """
+    def _format_label(match):
+        path = tuple(int(i) for i in match[2].split(", ") if i)
+        if path not in label_of:
+            return match[0]
+        return f"{match[1]} {label_of[path]!r}"
+    return re.sub(r"\b(parts?|and) \[([\d, ]*)\]", _format_label, message)
 
 
 class AppCore:
@@ -170,16 +189,28 @@ class AppCore:
             return anchor["samples"]
         return None
 
+    def find_part_index(self, pid):
+        """Picked face/vertex/edge PID -> index of its part (or None)."""
+        return find_part_of_pick(self.get_model_data(), pid)
+
     # ---------- mesh ----------
     def mesh(self, config: dict) -> dict:
         """Build specs from ``config`` (resolving cap face + refinement vertices
-        geometrically), run create_mesh, store mesh + stats, return stats."""
+        geometrically), run create_mesh, store mesh + stats, return stats.
+
+        ``config["parts"]`` (optional) maps a part index to the own controls of
+        that part: ``mesh_type``, ``element_size``, ``relative_sag_tolerance``,
+        ``extrusion`` and ``refinements``, each in the shape of the global one.
+        An absent key means the global control, and a part with no key counts as
+        not listed. See ``part_controls``."""
         if not HAS_GMSH:
             raise AppError("Gmsh is not installed.")
         if self._model is None:
             raise AppError("No model set.")
         extrusion = self._build_extrusion(config.get("extrusion"))
         refinements = self._build_refinements(config.get("refinements") or [])
+        if any((config.get("parts") or {}).values()):
+            return self._build_mesh_with_parts(config, extrusion, refinements)
         self.finalize()                    # drop any prior mesh/session
         mesh, stats = create_mesh(
             self._model, config["mesh_type"], config["element_size"],
@@ -189,6 +220,55 @@ class AppCore:
         self._mesh = mesh
         self._stats = stats
         return stats
+
+    def _build_mesh_with_parts(self, config, extrusion, refinements) -> dict:
+        """Mesh with own controls for one or more parts (``config["parts"]``)."""
+        labels = enumerate_part_labels(self.get_model_data())
+        # A local refinement needs its part; the edge specs do not carry it.
+        refinements = [
+            replace(spec, part_index=self.find_part_index(
+                region.get("edge_pid") or region["vertex_pid"]))
+            if spec.scope == "local" else spec
+            for spec, region in zip(refinements, config.get("refinements") or [])]
+        defaults = MeshConfig(
+            mesh_type=MESH_TYPES[config["mesh_type"]],
+            element_size=config["element_size"],
+            relative_sag_tolerance=config.get("relative_sag_tolerance"),
+            extrusion=extrusion, refinements=refinements)
+        controls = {index: self._build_part_controls(own)
+                    for index, own in config["parts"].items()}
+        extrusion_part = (self.find_part_index(config["extrusion"]["cap_face"])
+                          if extrusion else None)
+        leaves = list_part_leaves(self._model, len(labels))
+        label_of = {leaf.path: label for leaf, label in zip(leaves, labels)}
+        part_configs = build_part_configs(
+            defaults, controls, leaves, extrusion_part)
+        self.finalize()                    # drop any prior mesh/session
+        try:
+            mesh, stats = create_mesh(
+                self._model, config["mesh_type"], config["element_size"],
+                model_name=self._name,
+                relative_sag_tolerance=config.get("relative_sag_tolerance"),
+                part_configs=part_configs)
+        except MeshValidationError as e:
+            raise MeshValidationError(
+                _put_part_labels(str(e), label_of)) from e
+        if "warning" in stats:
+            stats["warning"] = _put_part_labels(
+                stats["warning"], label_of)
+        self._mesh = mesh
+        self._stats = stats
+        return stats
+
+    def _build_part_controls(self, own: dict) -> PartControls:
+        mesh_type = own.get("mesh_type")
+        regions = own.get("refinements")
+        return PartControls(
+            mesh_type=MESH_TYPES[mesh_type] if mesh_type else None,
+            element_size=own.get("element_size"),
+            relative_sag_tolerance=own.get("relative_sag_tolerance"),
+            extrusion=self._build_extrusion(own.get("extrusion")),
+            refinements=self._build_refinements(regions) if regions else None)
 
     def _build_extrusion(self, ex) -> Optional[ExtrusionSpec]:
         if not ex:
