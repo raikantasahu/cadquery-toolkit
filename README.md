@@ -262,6 +262,9 @@ python visualize.py mesh.msh      # Gmsh volumetric mesh
 python visualize.py               # opens a file picker
 ```
 
+MeshData JSON and XML files can be single or composite. For a mesh with two or
+more parts, each part has its own color and a checkbox that hides or shows it.
+
 On Windows, double-click `visualize.vbs` for the file picker or drop a file on
 it (no console window), or run `visualize.bat model.json` from cmd.
 

@@ -14,6 +14,7 @@ import cadquery as cq
 import numpy as np
 import pytest
 
+from mesh_parts import list_mesh_part_labels
 from mesher import create_mesh, save_mesh_meshdata_json
 from mesher.meshdata_reader import convert_meshdata_to_pyvista
 from model.tessellation import enumerate_part_labels
@@ -22,7 +23,7 @@ from helpers import build_cadmodeldata
 
 
 def _get_labels(grid):
-    return [str(x) for x in grid.field_data["part_labels"]]
+    return list_mesh_part_labels(grid)
 
 
 def _get_part_index(grid):

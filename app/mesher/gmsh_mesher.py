@@ -30,6 +30,8 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import pyvista as pv
 
+from mesh_parts import set_mesh_part_labels
+
 logger = logging.getLogger(__name__)
 
 try:
@@ -479,7 +481,7 @@ def convert_gmsh_to_pyvista(part_labels=None) -> pv.UnstructuredGrid:
 
     grid = pv.UnstructuredGrid(cells, celltypes, coords)
     grid.cell_data["part_index"] = np.array(part_index, dtype=np.int32)
-    grid.field_data["part_labels"] = np.asarray(labels, dtype=object)
+    set_mesh_part_labels(grid, labels)
     return grid
 
 

@@ -21,7 +21,11 @@ from .gmsh_mesher import (
     convert_gmsh_to_pyvista,
     convert_mesh_json_to_pyvista,
 )
-from .meshdata_reader import convert_meshdata_to_pyvista, load_meshdata_xml
+from .meshdata_reader import (
+    convert_meshdata_to_pyvista,
+    is_meshdata,
+    load_meshdata_xml,
+)
 
 from . import export  # noqa: F401 — register submodule
 
@@ -44,6 +48,7 @@ __all__ = [
     'convert_gmsh_to_pyvista',
     'convert_mesh_json_to_pyvista',
     'convert_meshdata_to_pyvista',
+    'is_meshdata',
     'load_meshdata_xml',
     'export',
 ]

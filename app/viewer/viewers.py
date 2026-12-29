@@ -13,7 +13,7 @@ import pyvista as pv
 from model.tessellation import build_edge_lines_polydata
 from mesh_parts import split_grid_by_part
 
-from .style import BACKGROUND_COLOR, DEFAULT_COLOR, VOLUMETRIC_COLOR
+from .style import BACKGROUND_COLOR, DEFAULT_COLOR, get_part_color
 from .picking import (
     _setup_multi_edge_picking,
     _setup_multi_face_picking,
@@ -133,7 +133,7 @@ def show_pick_viewer(parts, title="Pick Faces", pick_state=None,
     plotter.show()
 
 
-def show_pyvista(mesh, title="CAD Viewer", volumetric=False):
+def show_pyvista(mesh, title="CAD Viewer"):
     """Open a PyVista plotter with standard CAD viewer styling.
 
     This is a blocking call — it returns when the viewer window is closed.
@@ -141,33 +141,21 @@ def show_pyvista(mesh, title="CAD Viewer", volumetric=False):
     Args:
         mesh: A PyVista PolyData or UnstructuredGrid.
         title: Window title.
-        volumetric: If True, use volumetric styling (edges visible).
 
     For face picking (with per-part hide/show), use ``show_pick_viewer``.
     """
     plotter = pv.Plotter(title=title)
     plotter.set_background(BACKGROUND_COLOR)
 
-    if volumetric:
-        actor = plotter.add_mesh(
-            mesh,
-            color=VOLUMETRIC_COLOR,
-            show_edges=True,
-            edge_color='#333333',
-            opacity=1.0,
-            smooth_shading=False,
-            lighting=True,
-        )
-    else:
-        actor = plotter.add_mesh(
-            mesh,
-            color=DEFAULT_COLOR,
-            show_edges=False,
-            lighting=True,
-            smooth_shading=True,
-            specular=0.5,
-            specular_power=30,
-        )
+    actor = plotter.add_mesh(
+        mesh,
+        color=DEFAULT_COLOR,
+        show_edges=False,
+        lighting=True,
+        smooth_shading=True,
+        specular=0.5,
+        specular_power=30,
+    )
 
     _setup_scene(plotter, mesh.bounds)
 
@@ -200,7 +188,8 @@ def _run_parts_viewer(parts, title, volumetric):
     scene scaffold, a per-part visibility-checkbox column for an assembly
     (>1 part), and a ``Z`` wireframe toggle across all parts. Shared by the
     volumetric mesh viewer and the surface CAD model viewer; ``volumetric`` only
-    selects actor styling (edged volumetric vs smooth surface).
+    selects actor styling (edged volumetric, with one color for each part, vs
+    smooth surface).
 
     The Part-vs-Assembly decision is data-driven (the part count), so a single
     part shows no control and an assembly gets one checkbox per part.
@@ -213,10 +202,10 @@ def _run_parts_viewer(parts, title, volumetric):
     plotter.set_background(BACKGROUND_COLOR)
 
     part_entries: List[tuple] = []
-    for label, mesh in parts:
+    for index, (label, mesh) in enumerate(parts):
         if volumetric:
             actor = plotter.add_mesh(
-                mesh, color=VOLUMETRIC_COLOR, show_edges=True,
+                mesh, color=get_part_color(index), show_edges=True,
                 edge_color='#333333', opacity=1.0, smooth_shading=False,
                 lighting=True,
             )

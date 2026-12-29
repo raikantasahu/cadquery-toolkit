@@ -29,7 +29,8 @@ on composite files). The root has its own top-level `schema` string. The root
 has a `children` array of leaf-shaped subtrees. That plan leaves the schema
 name to a later plan.
 
-**No current reader accepts a composite file.**
+**No current reader accepts a composite file.** *(The app viewer reads it since
+2026-12-29.)*
 - The FE solver dispatcher rejects the root schema `rsa.composite_mesh` with
   its "unknown schema" error. Thus the `children` check in `reader_rsa.py`
   (which rejects `children` under `rsa.mesh`) is never reached.
@@ -163,11 +164,12 @@ The single mesh stays available, because the current consumers read it.
   `output: {format: meshdata_json_composite}` writes the composite file.
 
 ## Out of scope
-- **Readers.** The app's `meshdata_reader.py`, the FE solver reader
+- **Readers.** *(The app viewer reads it since 2026-12-29.)* The app's `meshdata_reader.py`, the FE solver reader
   `reader_rsa.py` and the RSA `MeshJsonReader` do not read the composite file
   in this feature. A reader is a follow-up feature. That plan sets the final
   root schema name.
-- **A composite file in the app viewer.** The viewer (`model_viewer.py`,
+- **A composite file in the app viewer.** *(Done later, 2026-12-29: the viewer
+  reads both shapes.)* The viewer (`model_viewer.py`,
   `visualize.py`) does not know the composite shape. A composite JSON gives
   "JSON file does not look like a CAD model or mesh". A composite XML gives
   `ValueError: MeshData has no nodes`. This feature does not change that. The

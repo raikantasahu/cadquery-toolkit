@@ -71,7 +71,8 @@ class ModelViewer:
         Load mesh from a CAD_ModelData or MeshData dictionary.
 
         Auto-detects the schema:
-          - MeshData (volumetric): has ``nodes`` and ``fragments`` keys.
+          - MeshData (volumetric): has ``nodes`` and ``fragments`` keys, or
+            ``children`` (a composite).
             Displayed with volumetric styling (edges visible).
           - CAD_ModelData (surface): everything else — envelope with
             ``models`` or flat with ``faceList``.
@@ -86,10 +87,12 @@ class ModelViewer:
             True if successful, False otherwise.
         """
         try:
-            if 'fragments' in data and 'nodes' in data:
-                # Lazy import so model_viewer stays importable even when
-                # the mesher package (pyvista/gmsh) isn't loaded yet.
-                from mesher.meshdata_reader import convert_meshdata_to_pyvista
+            # Lazy import so model_viewer stays importable even when
+            # the mesher package (pyvista/gmsh) isn't loaded yet.
+            from mesher.meshdata_reader import (
+                convert_meshdata_to_pyvista, is_meshdata,
+            )
+            if is_meshdata(data):
                 self._mesh = convert_meshdata_to_pyvista(data)
                 self._parts = None
                 self._is_volumetric = True
@@ -181,9 +184,7 @@ class ModelViewer:
                 # Assembly geometry view: one actor per part + hide/show column.
                 show_model_viewer(self._parts, title=title)
             else:
-                show_pyvista(
-                    self._mesh, title=title, volumetric=self._is_volumetric,
-                )
+                show_pyvista(self._mesh, title=title)
         finally:
             self._is_open = False
             if pick_state is not None:

@@ -5,8 +5,10 @@ visualize.py - Standalone CLI for viewing CAD models and volumetric meshes.
 Accepts a file path and auto-detects the format:
   - .json with "faceList"            → CAD_ModelData (surface view)
   - .json with "fragments"           → MeshData JSON (volumetric view)
+  - .json with "children"            → composite MeshData JSON (volumetric view)
   - .json with "nodes"/"elements"    → legacy mesh JSON (volumetric view)
-  - .xml with <Mesh> root            → MeshData XML  (volumetric view)
+  - .xml with <Mesh> root            → MeshData XML, single or composite
+                                       (volumetric view)
   - .msh                             → Gmsh mesh     (volumetric view)
   - .step / .stp                     → STEP model    (surface view)
 
@@ -31,10 +33,11 @@ from mesher import (
     convert_gmsh_to_pyvista,
     convert_mesh_json_to_pyvista,
     convert_meshdata_to_pyvista,
+    is_meshdata,
     load_meshdata_xml,
 )
 from model.tessellation import create_polydata_from_model_data
-from viewer import show_pyvista
+from viewer import show_pyvista, show_volumetric_viewer
 
 
 def _starts_with_xml(path):
@@ -79,8 +82,8 @@ def load_file(path):
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
 
-        # MeshData JSON: nodes + fragments (new volumetric schema)
-        if 'fragments' in data and 'nodes' in data:
+        # MeshData JSON: nodes + fragments, or a composite with children
+        if is_meshdata(data):
             title = data.get('owner') or path
             return convert_meshdata_to_pyvista(data), title, True
 
@@ -104,8 +107,8 @@ def load_file(path):
 
         print("Error: JSON file does not look like a CAD model or mesh")
         print("  Expected 'models' (CAD_ModelData envelope), 'faceList' "
-              "(CAD_ModelData flat), 'fragments' (MeshData), or "
-              "'nodes'+'elements' (legacy mesh)")
+              "(CAD_ModelData flat), 'fragments' (MeshData), 'children' "
+              "(composite MeshData), or 'nodes'+'elements' (legacy mesh)")
         sys.exit(1)
 
     print(f"Error: unsupported file extension '.{ext}'")
@@ -134,7 +137,10 @@ def main():
         sys.exit(0)
 
     mesh, title, volumetric = load_file(path)
-    show_pyvista(mesh, title=title, volumetric=volumetric)
+    if volumetric:
+        show_volumetric_viewer(mesh, title=title)
+    else:
+        show_pyvista(mesh, title=title)
 
 
 if __name__ == '__main__':

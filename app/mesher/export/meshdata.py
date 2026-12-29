@@ -24,7 +24,7 @@ SCHEMA = "rsa.mesh"
 VERSION = 1
 
 # Root schema of a composite file (a root with one child MeshData per part).
-# Provisional: no reader accepts it yet (see
+# Provisional: the app viewer reads it (see
 # docs/plans/Composite-Mesh-Export/Feature.md).
 COMPOSITE_SCHEMA = "rsa.composite_mesh"
 

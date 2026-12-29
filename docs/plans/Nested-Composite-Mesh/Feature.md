@@ -76,7 +76,7 @@ depth-first leaf order of the `cq.Assembly` gives the Gmsh volume order.
 - The owner faults F-S1 and F-S2 (RSA Phase 0 steps 1b and 1c). Done 2026-12-19, with RSA
   Phase 5: `part` entries take `volume`, and `part_owner` scopes an entry to its part.
 - Readers of the composite file (the app viewer, the FE solver, RSA). The RSA
-  readers come in RSA Phase 2.
+  readers come in RSA Phase 2. The app viewer reads it since 2026-12-29.
 - Conformal assembly meshes.
 - Own items in a composite (for example connector elements). The RSA numbering
   rule for them is in RSA `Decisions.md`, D5.
