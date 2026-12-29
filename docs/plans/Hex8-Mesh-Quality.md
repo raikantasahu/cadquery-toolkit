@@ -26,7 +26,7 @@ Confirmed complete; no implementation work remains. The items below are
 engine described throughout this doc moved out of `GmshMesher` (`gmsh_mesher.py`)
 into `app/mesher/extruded_hex.py::ExtrudedHexBuilder`. The methods named below —
 `_generate_extruded` (now a thin delegate on `GmshMesher`), `_extrusion_topology`,
-`_build_extruded_mesh`, `_clear_non_cap_mesh`, `_cap_tag`, `_apply_cap_sag_field` —
+`_build_extruded_mesh`, `_clear_non_cap_mesh`, `_cap_tag`, `_build_cap_sag_field` —
 live there now. The earlier `_generate_swept` / `_build_swept_volume` /
 `_extrusion_target` / `_build_extruded_volume` names are superseded prototype steps.
 

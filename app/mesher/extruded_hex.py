@@ -13,6 +13,7 @@ responsibility bundled into the mesher class.
 import logging
 import math
 from collections import namedtuple
+from typing import Optional
 
 import gmsh
 import numpy as np
@@ -34,17 +35,22 @@ class ExtrudedHexBuilder:
 
     Constructed with the resolved ``ExtrusionSpec``, the target element size, an
     optional curvature sag tolerance, and the ``GeometricResolver`` for the
-    imported geometry (used to resolve the cap face). ``build()`` leaves the
+    imported geometry (used to resolve the cap face). ``refinement_fields`` are
+    the tags of size fields that refine the cap, and ``anchors`` holds the
+    ``(dim, tag)`` entities that each field refines. ``build()`` leaves the
     swept mesh fully classified on the original solid's entities in the active
     gmsh session, ready for ``collect()``.
     """
 
     def __init__(self, extrusion: "ExtrusionSpec", element_size: float,
-                 relative_sag_tolerance, resolver):
+                 relative_sag_tolerance, resolver, refinement_fields=(),
+                 anchors=()):
         self.extrusion = extrusion
         self.element_size = element_size
         self.relative_sag_tolerance = relative_sag_tolerance
         self.resolver = resolver
+        self.refinement_fields = refinement_fields
+        self.anchors = anchors
 
     def build(self) -> None:
         """Resolve cap + topology, quad-mesh the cap, sweep into n hex layers.
@@ -62,26 +68,64 @@ class ExtrudedHexBuilder:
         """
         cap_tag = self._cap_tag()
         topo = self._build_extrusion_topology(cap_tag)
+        self._check_anchors_touch_cap(cap_tag)
 
-        # Mesh the cap with quads (+ optional sag), then clear every other
+        # Mesh the cap with quads (+ optional sag, refinement), then clear every other
         # entity so only the cap mesh survives — classified on the ORIGINAL cap
         # face/edges/vertices, ready to sweep onto the rest of the solid.
         gmsh.option.setNumber("Mesh.Algorithm", 11)   # quasi-structured quad
         gmsh.option.setNumber("Mesh.CharacteristicLengthMax", self.element_size)
         gmsh.option.setNumber("Mesh.ElementOrder", 1)
         sag = self.relative_sag_tolerance
-        if sag and sag > 0:
-            gmsh.option.setNumber("Mesh.CharacteristicLengthMin", 0.0)
-            self._apply_cap_sag_field(cap_tag, self.element_size, sag)
-        else:
-            gmsh.option.setNumber(
-                "Mesh.CharacteristicLengthMin", self.element_size)
+        has_sag = bool(sag and sag > 0)
+        gmsh.option.setNumber(
+            "Mesh.CharacteristicLengthMin",
+            0.0 if has_sag or self.refinement_fields else self.element_size)
+        fields = list(self.refinement_fields)
+        if has_sag:
+            sag_field = self._build_cap_sag_field(
+                cap_tag, self.element_size, sag)
+            if sag_field is not None:
+                fields.append(sag_field)
+        self._apply_smallest_size(fields)
         gmsh.model.mesh.setRecombine(2, cap_tag)
         gmsh.model.mesh.generate(2)
         self._clear_non_cap_mesh(cap_tag)
 
         self._build_extruded_mesh(
             cap_tag, topo, max(1, int(self.extrusion.num_layers)))
+
+    def _check_anchors_touch_cap(self, cap_tag: int) -> None:
+        """Refuse a refinement that is not on the cap.
+
+        Only the cap is meshed and swept, so an anchor away from it would have
+        a small effect, or none.
+        """
+        def add_end_points(entities):
+            # combined=False keeps the seam vertex of a closed edge.
+            curves = [entity for entity in entities if entity[0] == 1]
+            return set(entities) | set(gmsh.model.getBoundary(
+                curves, combined=False, oriented=False))
+
+        cap = add_end_points(
+            [(1, edge) for edge in self._get_boundary_tags(2, cap_tag)])
+        for entities in self.anchors:
+            if not add_end_points(entities) & cap:
+                raise MeshValidationError(
+                    "a refinement of an extruded mesh must touch the cap face: "
+                    "use a vertex or an edge of the cap, or an edge that ends "
+                    "on it.")
+
+    @staticmethod
+    def _apply_smallest_size(fields: list) -> None:
+        """Use the smallest size of the fields as the mesh size."""
+        if not fields:
+            return
+        smallest = fields[0]
+        if len(fields) > 1:
+            smallest = gmsh.model.mesh.field.add("Min")
+            gmsh.model.mesh.field.setNumbers(smallest, "FieldsList", fields)
+        gmsh.model.mesh.field.setAsBackgroundMesh(smallest)
 
     @staticmethod
     def _get_boundary_tags(dim: int, tag: int) -> list:
@@ -401,11 +445,12 @@ class ExtrudedHexBuilder:
         return _ExtrudeTopo(vol=vol, opp=opp, d=d, q=q, m=m,
                             corr_edge=corr_edge, corr_vert=corr_vert)
 
-    def _apply_cap_sag_field(self, cap_tag: int, element_size: float,
-                             sag: float) -> None:
+    def _build_cap_sag_field(self, cap_tag: int, element_size: float,
+                             sag: float) -> Optional[int]:
         """Refine the cap's curved boundary edges to the sag tolerance locally.
 
-        A Distance+Threshold background field sizes the curved edges to
+        Returns the field tag, or None when no cap edge is curved. A
+        Distance+Threshold field sizes the curved edges to
         ``2πR / N`` (N = elements-per-circle from the sag tolerance) while flat
         regions stay at ``element_size``. This gives geometric fidelity on
         holes/fillets without uniformly refining the whole cap.
@@ -432,7 +477,7 @@ class ExtrudedHexBuilder:
             if kappa > 1e-9:
                 sizes.append(2.0 * math.pi * (1.0 / kappa) / n_per_circle)
         if not curved or not sizes:
-            return
+            return None
         fd = gmsh.model.mesh.field.add("Distance")
         gmsh.model.mesh.field.setNumbers(fd, "CurvesList", curved)
         gmsh.model.mesh.field.setNumber(fd, "Sampling", 200)
@@ -442,4 +487,4 @@ class ExtrudedHexBuilder:
         gmsh.model.mesh.field.setNumber(ft, "SizeMax", element_size)
         gmsh.model.mesh.field.setNumber(ft, "DistMin", 0.0)
         gmsh.model.mesh.field.setNumber(ft, "DistMax", element_size * 2.0)
-        gmsh.model.mesh.field.setAsBackgroundMesh(ft)
+        return ft

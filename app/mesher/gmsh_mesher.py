@@ -25,7 +25,7 @@ import enum
 import logging
 import math
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pyvista as pv
@@ -204,7 +204,9 @@ class ExtrusionSpec:
 
 @dataclass
 class RefinementSpec:
-    """Local mesh refinement around an anchor coordinate (tet/recombine path).
+    """Local mesh refinement around an anchor coordinate.
+
+    With an extrusion, it refines the cap face, and the anchor must touch it.
 
     Anchored by COORDINATE, not by a vertex id. An assembly's vertex picker
     numbers vertices in CAD traversal order, which does NOT match gmsh's import
@@ -265,10 +267,14 @@ class MeshConfig:
         element_size:           target element size (upper bound).
         relative_sag_tolerance: optional curvature-driven refinement (δ/R).
         extrusion:              optional ExtrusionSpec (-> structured hex8).
-        refinements:            local/contact RefinementSpec list (tet/recombine).
+        refinements:            local/contact RefinementSpec list.
         part_sizes:             PartSize list: the size and sag tolerance of
                                 single parts; a part with no entry uses the
                                 two values above.
+        part_configs:           component index path -> MeshConfig: each part
+                                is meshed alone with its own config, and a part
+                                with no entry uses this one. Not with
+                                extrusion, refinements or part_sizes.
     """
     mesh_type: MeshType = MeshType.TET4
     element_size: float = 5.0
@@ -276,11 +282,13 @@ class MeshConfig:
     extrusion: Optional["ExtrusionSpec"] = None
     refinements: List["RefinementSpec"] = field(default_factory=list)
     part_sizes: list = field(default_factory=list)
+    part_configs: Dict[Tuple[int, ...], "MeshConfig"] = field(
+        default_factory=dict)
 
 
 def create_mesh(model, mesh_type_str, element_size, model_name="model",
                 relative_sag_tolerance=None, extrusion=None, refinements=None,
-                part_sizes=None):
+                part_sizes=None, part_configs=None):
     """Generate a volumetric mesh and return the mesher with statistics.
 
     Args:
@@ -293,6 +301,7 @@ def create_mesh(model, mesh_type_str, element_size, model_name="model",
         extrusion: Optional ``ExtrusionSpec`` for extruded hex8. See
             ``GmshMesher.generate``.
         part_sizes: Optional ``PartSize`` list. See ``MeshConfig``.
+        part_configs: Optional ``{path: MeshConfig}``. See ``MeshConfig``.
 
     Returns:
         Tuple of (GmshMesher, stats_dict). The mesher holds the generated
@@ -303,7 +312,7 @@ def create_mesh(model, mesh_type_str, element_size, model_name="model",
         mesh_type=MESH_TYPES[mesh_type_str], element_size=element_size,
         relative_sag_tolerance=relative_sag_tolerance,
         extrusion=extrusion, refinements=refinements or [],
-        part_sizes=part_sizes or [])
+        part_sizes=part_sizes or [], part_configs=part_configs or {})
     stats = mesher.generate(config)
     return mesher, stats
 
@@ -528,13 +537,25 @@ class GmshMesher:
         ``config`` carries the element type, target size, optional curvature
         tolerance (S = δ/R), and already-resolved ``ExtrusionSpec`` /
         ``RefinementSpec`` objects. Extrusion produces structured HEX8 (the
-        ``mesh_type`` is then ignored) and is mutually exclusive with
-        refinements. Use ``create_mesh`` for the string/scalar facade.
+        ``mesh_type`` must be HEX8). With ``part_configs``, each part is meshed
+        alone first, and the meshes are then put together. Use ``create_mesh``
+        for the string/scalar facade.
 
         Returns:
             Dictionary with mesh statistics: node_count, element_count,
             element_types.
         """
+        part_meshes = None
+        if config.part_configs:
+            if config.extrusion or config.refinements or config.part_sizes:
+                raise MeshValidationError(
+                    "part configs cannot be combined with an extrusion, "
+                    "refinements or part sizes for the whole model. Put them "
+                    "into the configs of the parts.")
+            # Before this session starts: a process has one Gmsh session.
+            from .part_meshing import build_part_meshes
+            part_meshes = build_part_meshes(self.cq_object, config)
+
         gmsh.initialize()
         self._initialized = True
         # On success the session stays open so the caller can save/collect; on
@@ -543,6 +564,8 @@ class GmshMesher:
         # half-built model onto the next generate(). finalize() is idempotent,
         # so a caller's own error handling stays a no-op.
         try:
+            if part_meshes is not None:
+                return self._merge_part_meshes(part_meshes)
             return self._run_generate(
                 config.mesh_type, config.element_size,
                 config.relative_sag_tolerance, config.extrusion,
@@ -550,6 +573,20 @@ class GmshMesher:
         except Exception:
             self.finalize()
             raise
+
+    def _merge_part_meshes(self, part_meshes) -> dict:
+        """Import the full model, and add the meshes of its parts to it."""
+        from .part_meshing import add_part_meshes
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.model.add(self.model_name)
+        self._import_geometry()
+        add_part_meshes(part_meshes, self._leaves, self._compound)
+        stats = self._collect_mesh_info()
+        warnings = [f"part {list(part.path)}: {part.warning}"
+                    for part in part_meshes if part.warning]
+        if warnings:
+            stats["warning"] = "\n".join(warnings)
+        return stats
 
     def _run_generate(self, mesh_type: MeshType, element_size: float,
                       relative_sag_tolerance, extrusion,
@@ -571,12 +608,8 @@ class GmshMesher:
                 raise MeshValidationError(
                     f"extrusion produces hex8 — set mesh_type=hex8 (got "
                     f"'{mesh_type.value}').")
-            if refinements:
-                raise MeshValidationError(
-                    "local/contact refinement is not supported with extruded "
-                    "hex; use a tet or recombined-hex mesh type.")
             return self._generate_extruded(
-                extrusion, element_size, relative_sag_tolerance)
+                extrusion, element_size, relative_sag_tolerance, refinements)
 
         self._import_geometry()
         self._configure_mesh(mesh_type, element_size, relative_sag_tolerance,
@@ -596,7 +629,8 @@ class GmshMesher:
 
     def _generate_extruded(self, extrusion: "ExtrusionSpec",
                            element_size: float,
-                           relative_sag_tolerance: float = None) -> dict:
+                           relative_sag_tolerance: float = None,
+                           refinements=()) -> dict:
         """Structured HEX8 by quad-meshing a cap face and extruding it.
 
         Delegates the extrusion engine to :class:`ExtrudedHexBuilder`
@@ -607,8 +641,14 @@ class GmshMesher:
         """
         from .extruded_hex import ExtrudedHexBuilder
         self._import_geometry()
-        ExtrudedHexBuilder(extrusion, element_size, relative_sag_tolerance,
-                           self._resolver).build()
+        fields = self._build_refinement_fields(refinements, element_size)
+        anchors = []
+        for spec in refinements:
+            dim, tags, _, _ = self._resolve_refine_targets(spec)
+            anchors.append([(dim, tag) for tag in tags])
+        ExtrudedHexBuilder(
+            extrusion, element_size, relative_sag_tolerance, self._resolver,
+            fields, anchors).build()
         self._assert_hex_valid(MeshType.HEX8)
         return self._collect_mesh_info(MeshType.HEX8)
 
@@ -877,11 +917,16 @@ class GmshMesher:
         """
         if not refinements:
             return
-        field_tags = [self._build_refinement_field(spec, element_size)
-                      for spec in refinements]
+        field_tags = self._build_refinement_fields(refinements, element_size)
         fmin = gmsh.model.mesh.field.add("Min")
         gmsh.model.mesh.field.setNumbers(fmin, "FieldsList", field_tags)
         gmsh.model.mesh.field.setAsBackgroundMesh(fmin)
+
+    def _build_refinement_fields(self, refinements: List["RefinementSpec"],
+                                 element_size: float) -> List[int]:
+        """Build one size field for each ``RefinementSpec``; return the tags."""
+        return [self._build_refinement_field(spec, element_size)
+                for spec in refinements]
 
     def _build_refinement_field(self, spec: "RefinementSpec",
                                 element_size: float) -> int:
@@ -898,15 +943,11 @@ class GmshMesher:
             raise MeshValidationError(
                 "refinement fine_size and radius must be positive.")
 
-        if spec.edge_samples is not None:
-            list_kind, entities, sampling, target_vol = (
-                self._resolve_edge_refine_targets(spec))
-        else:
-            list_kind, entities, sampling, target_vol = (
-                self._resolve_point_refine_targets(spec))
+        dim, entities, sampling, target_vol = self._resolve_refine_targets(spec)
 
         fd = gmsh.model.mesh.field.add("Distance")
-        gmsh.model.mesh.field.setNumbers(fd, list_kind, entities)
+        gmsh.model.mesh.field.setNumbers(
+            fd, "CurvesList" if dim == 1 else "PointsList", entities)
         if sampling is not None:
             gmsh.model.mesh.field.setNumber(fd, "Sampling", sampling)
         ft = gmsh.model.mesh.field.add("Threshold")
@@ -926,8 +967,17 @@ class GmshMesher:
         gmsh.model.mesh.field.setNumbers(fr, "VolumesList", [target_vol])
         return fr
 
+    def _resolve_refine_targets(self, spec: "RefinementSpec"):
+        """The anchor -> ``(dim, entity_tags, sampling, target_vol)``.
+
+        ``dim`` is 1 for an edge anchor, and 0 for a vertex anchor.
+        """
+        if spec.edge_samples is not None:
+            return self._resolve_edge_refine_targets(spec)
+        return self._resolve_point_refine_targets(spec)
+
     def _resolve_point_refine_targets(self, spec: "RefinementSpec"):
-        """Vertex anchor -> ``("PointsList", point_tags, None, target_vol)``.
+        """Vertex anchor -> ``(0, point_tags, None, target_vol)``.
 
         Resolves ``spec.at`` to the coincident vertex set (one per touching
         body); ``contact`` uses them all (no volume restriction), ``local``
@@ -940,7 +990,7 @@ class GmshMesher:
             raise MeshValidationError(
                 f"refinement anchor {tuple(spec.at)} matches no model vertex.")
         if spec.scope == "contact":
-            return "PointsList", near, None, None
+            return 0, near, None, None
         if spec.scope == "local":
             if spec.part_index is not None:
                 target_vol = self._get_volume_by_index(spec.part_index)
@@ -951,16 +1001,16 @@ class GmshMesher:
                     raise MeshValidationError(
                         f"refinement anchor {tuple(spec.at)} has no vertex on "
                         f"part {spec.part_index}.")
-                return "PointsList", points, None, target_vol
+                return 0, points, None, target_vol
             points = near[:1]
             target_vol = next(
                 iter(self._resolver.find_volumes_of_vertex(points[0])), None)
-            return "PointsList", points, None, target_vol
+            return 0, points, None, target_vol
         raise MeshValidationError(
             f"refinement scope must be 'local' or 'contact', got {spec.scope!r}.")
 
     def _resolve_edge_refine_targets(self, spec: "RefinementSpec"):
-        """Edge anchor -> ``("CurvesList", curve_tags, sampling, target_vol)``.
+        """Edge anchor -> ``(1, curve_tags, sampling, target_vol)``.
 
         Resolves ``spec.edge_samples`` to the coincident curve set (one per
         touching body) and picks ``Sampling`` so each curve is sampled at
@@ -977,14 +1027,14 @@ class GmshMesher:
         longest = max(gmsh.model.occ.getMass(1, c) for c in curves)
         sampling = max(20, int(math.ceil(longest / spec.fine_size)))
         if spec.scope == "contact":
-            return "CurvesList", curves, sampling, None
+            return 1, curves, sampling, None
         if spec.scope == "local":
             if spec.part_index is not None:
                 target_vol = self._get_volume_by_index(spec.part_index)
             else:
                 target_vol = next(
                     iter(self._find_volumes_of_curve(curves[0])), None)
-            return "CurvesList", curves, sampling, target_vol
+            return 1, curves, sampling, target_vol
         raise MeshValidationError(
             f"refinement scope must be 'local' or 'contact', got {spec.scope!r}.")
 

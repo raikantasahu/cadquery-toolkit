@@ -17,13 +17,3 @@ Items are roughly priority-ordered.
   (part) mesh, for example with one color for each part. Then the viewer can
   show a whole assembly or one part
   ([Composite-Mesh-Export](plans/Composite-Mesh-Export/Feature.md#out-of-scope)).
-
-- **Extruded meshing of individual parts in an assembly** — the extruded-hex
-  mesher (`mesher/extruded_hex.py`) takes one cap face and meshes in 3D only
-  the volume that holds it. It clears the surface, curve and point meshes of
-  the other volumes and does not mesh them in 3D. Thus an assembly gives a mesh
-  for one part only: a single-mesh save writes an incomplete file without an
-  error, and a composite save fails ("volume N has no nodes"). Support an
-  extrusion for each part (for example one cap face and layer count for each
-  part), and mesh the other parts with the normal mesher
-  ([Composite-Mesh-Export](plans/Composite-Mesh-Export/Feature.md), R9).

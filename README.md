@@ -221,6 +221,36 @@ mesh:
     numLayers: 8                # hex layers through the thickness
 ```
 
+In an assembly, each part can have its own controls. Give the component index
+path of the part. A part with no entry, and an absent `elementType`,
+`elementSize` or `relativeSagTolerance`, takes the value of the `mesh` block:
+
+```yaml
+mesh:
+  elementType: tet4
+  elementSize: 5.0
+  parts:
+    - part: [0]                 # an extruded hex8 part
+      extrusion:
+        capFace: F4             # a face id of this part, or its centroid [x, y, z]
+        numLayers: 3
+    - part: [1]
+      elementType: hex8
+      elementSize: 2.0
+    - part: [2, 0]              # a part in a sub-assembly
+      elementType: tet10
+      localRefinement:          # one entry, or a list
+        at: [0, 0, 12]          # a vertex; or samples: [[x, y, z], ...] on an edge
+        fineSize: 0.5
+        radius: 4.0
+```
+
+When a part has its own element type, extrusion or refinement, each part is
+meshed alone. Then a global `extrusion`, `localRefinement` or
+`contactRefinement` is not permitted. To refine a contact, give each of the two
+parts a `localRefinement` there. On an extruded part, a refinement must touch
+the cap face.
+
 ### Visualize a model or mesh
 
 ```bash

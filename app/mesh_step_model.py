@@ -28,12 +28,26 @@ Example config (mesh_config.yaml):
         samples: [[0, 0, -10], [0, 20, -10]]   # an edge (contact line)
         fineSize: 0.05
         radius: 1.0
-      # Optional: the settings of single parts of an assembly, by component
-      # index path. A key that is absent takes the value above.
+      # Optional: the controls of single parts of an assembly, by component
+      # index path. An elementType, elementSize or relativeSagTolerance that is
+      # absent takes the value above. When an entry has another elementType, an
+      # extrusion or a localRefinement, each part is meshed alone. Then the
+      # localRefinement, contactRefinement and extrusion of the mesh block
+      # (as above) are not permitted.
       parts:
         - part: [1, 0]
+          elementType: hex8
           elementSize: 1.0
           relativeSagTolerance: 0.01
+          localRefinement:          # one entry or a list; no 'part' key
+            at: [0, 0, -10]
+            fineSize: 0.1
+            radius: 2.0
+        - part: [0]                 # extruded hex8
+          extrusion:
+            capFace: [0, 0, 5]      # centroid, or a face id of the part (F4)
+            capFaceArea: 100.0      # optional check of the centroid
+            numLayers: 3
 
     output:
       format: xml             # xml, json (MeshData formats), or msh;
@@ -49,15 +63,16 @@ Example config (mesh_config.yaml):
 import argparse
 import logging
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import yaml
 
 from importer import step_importer
 from mesher.gmsh_mesher import (
-    MeshValidationError, ExtrusionSpec, RefinementSpec,
+    MeshConfig, MeshType, MeshValidationError, ExtrusionSpec, RefinementSpec,
 )
-from mesher import create_mesh, HAS_GMSH
+from mesher import create_mesh, HAS_GMSH, MESH_TYPES
 from meshconfig import parse_mesh_basics
 
 _FORMAT_EXTENSIONS = {
@@ -67,8 +82,13 @@ _FORMAT_EXTENSIONS = {
 }
 _EXTENSION_FORMATS = {ext: fmt for fmt, ext in _FORMAT_EXTENSIONS.items()}
 
+_PART_KEYS = {"part", "elementType", "elementSize", "relativeSagTolerance",
+              "extrusion", "localRefinement"}
+_EXTRUSION_KEYS = {"capFace", "capFaceArea", "numLayers"}
+_REFINEMENT_KEYS = {"at", "samples", "fineSize", "radius"}
 
-def _parse_refinements(mesh_cfg, parser):
+
+def _parse_refinements(mesh_cfg, parser, prefix="mesh."):
     """Build RefinementSpec list from mesh.localRefinement / contactRefinement.
 
     Each key may hold one entry (a dict) or several (a list of dicts). Every
@@ -76,6 +96,7 @@ def _parse_refinements(mesh_cfg, parser):
     [x, y, z]`` for a vertex (point) refinement, or ``samples: [[x,y,z], ...]``
     (>= 2 points) for an edge (curve) refinement. ``localRefinement`` may add
     ``part`` (0-based volume index) to pick the body to confine it to.
+    ``prefix`` is the text before the key in a message.
     """
     specs = []
     for key, scope in (("localRefinement", "local"),
@@ -86,26 +107,26 @@ def _parse_refinements(mesh_cfg, parser):
         entries = cfg if isinstance(cfg, list) else [cfg]
         for entry in entries:
             if not isinstance(entry, dict):
-                parser.error(f"mesh.{key} must be a mapping (or list of them)")
+                parser.error(f"{prefix}{key} must be a mapping (or list of them)")
             try:
                 fine_size = float(entry["fineSize"])
                 radius = float(entry["radius"])
             except (KeyError, TypeError, ValueError):
-                parser.error(f"mesh.{key} requires numeric 'fineSize', 'radius'")
+                parser.error(f"{prefix}{key} requires numeric 'fineSize', 'radius'")
             if fine_size <= 0 or radius <= 0:
                 parser.error(
-                    f"mesh.{key}: 'fineSize' and 'radius' must be positive")
+                    f"{prefix}{key}: 'fineSize' and 'radius' must be positive")
             part = _parse_refine_part(entry, key, parser)
 
             samples = entry.get("samples")
             if samples is not None:
                 if not (isinstance(samples, list) and len(samples) >= 2):
                     parser.error(
-                        f"mesh.{key}: 'samples' must be a list of >= 2 [x,y,z]")
+                        f"{prefix}{key}: 'samples' must be a list of >= 2 [x,y,z]")
                 try:
                     samples = [tuple(float(c) for c in s) for s in samples]
                 except (TypeError, ValueError):
-                    parser.error(f"mesh.{key}: 'samples' must be [x,y,z] points")
+                    parser.error(f"{prefix}{key}: 'samples' must be [x,y,z] points")
                 specs.append(RefinementSpec(
                     edge_samples=samples, fine_size=fine_size, radius=radius,
                     scope=scope, part_index=part))
@@ -114,12 +135,12 @@ def _parse_refinements(mesh_cfg, parser):
             at = entry.get("at")
             if not (isinstance(at, (list, tuple)) and len(at) == 3):
                 parser.error(
-                    f"mesh.{key} requires 'at: [x, y, z]' (or 'samples' for an "
+                    f"{prefix}{key} requires 'at: [x, y, z]' (or 'samples' for an "
                     f"edge)")
             try:
                 at = tuple(float(v) for v in at)
             except (TypeError, ValueError):
-                parser.error(f"mesh.{key}: 'at' must be numeric [x, y, z]")
+                parser.error(f"{prefix}{key}: 'at' must be numeric [x, y, z]")
             specs.append(RefinementSpec(
                 at=at, fine_size=fine_size, radius=radius, scope=scope,
                 part_index=part))
@@ -143,8 +164,20 @@ def _is_part_path(part):
         isinstance(i, int) and i >= 0 for i in part)
 
 
+def _format_part_prefix(path):
+    """The text before a message about one ``mesh.parts`` entry."""
+    return f"mesh.parts, part {list(path)}: "
+
+
+def _check_known_keys(cfg, known, prefix, parser):
+    unknown = sorted(str(key) for key in set(cfg) - known)
+    if unknown:
+        parser.error(f"{prefix}unknown key '{unknown[0]}' (expected one of: "
+                     f"{', '.join(sorted(known))})")
+
+
 def _parse_part_sizes(mesh_cfg, parser):
-    """Build the PartSize list from ``mesh.parts``."""
+    """Build the PartSize list from ``mesh.parts``, in the entry order."""
     from mesher.part_sizes import PartSize
     entries = mesh_cfg.get("parts") or []
     if not isinstance(entries, list):
@@ -157,11 +190,98 @@ def _parse_part_sizes(mesh_cfg, parser):
         path = tuple(entry["part"])
         if path in sizes:
             parser.error(f"mesh.parts has two entries for part {list(path)}")
-        _, size, sag = parse_mesh_basics({**mesh_cfg, **entry}, parser.error)
+        prefix = _format_part_prefix(path)
+        _check_known_keys(entry, _PART_KEYS, prefix, parser)
+        try:
+            _, size, sag = parse_mesh_basics(
+                {**mesh_cfg, **entry},
+                lambda message: parser.error(prefix + message))
+        except (TypeError, ValueError):
+            parser.error(f"{prefix}elementSize and relativeSagTolerance must "
+                         f"be numbers")
         if size <= 0:
-            parser.error(f"mesh.parts: elementSize must be positive (got {size})")
+            parser.error(f"{prefix}elementSize must be positive (got {size})")
         sizes[path] = PartSize(path, size, sag)
     return list(sizes.values())
+
+
+def _parse_extrusion(cfg, name, parser):
+    """Build the ExtrusionSpec of an ``extrusion`` block.
+
+    The cap face and the number of layers always travel together. ``name`` is
+    the block's name in a message.
+    """
+    if not isinstance(cfg, dict):
+        parser.error(f"{name} must be a mapping")
+    cap_face = cfg.get("capFace")
+    if not cap_face:
+        parser.error(f"{name} requires 'capFace' (e.g. F4)")
+    area = cfg.get("capFaceArea")
+    is_centroid = isinstance(cap_face, (list, tuple)) and len(cap_face) == 3
+    try:
+        num_layers = int(cfg.get("numLayers", 1))
+        area = float(area) if area is not None else None
+        if is_centroid:
+            cap_face = tuple(float(c) for c in cap_face)
+    except (TypeError, ValueError, OverflowError):
+        parser.error(f"{name}: 'numLayers', 'capFaceArea' and the coordinates "
+                     f"of 'capFace' must be numbers")
+    if num_layers < 1:
+        parser.error(f"{name}: numLayers must be >= 1 (got {num_layers})")
+    if is_centroid:
+        return ExtrusionSpec(cap_face_at=cap_face, cap_face_area=area,
+                             num_layers=num_layers)
+    return ExtrusionSpec(cap_face=str(cap_face), num_layers=num_layers)
+
+
+def _parse_part_configs(mesh_cfg, part_sizes, parser):
+    """The ``{path: MeshConfig}`` of the ``mesh.parts`` entries.
+
+    ``part_sizes`` is the result of ``_parse_part_sizes`` for the same config.
+    """
+    configs = {}
+    for entry, size in zip(mesh_cfg.get("parts") or [], part_sizes):
+        prefix = _format_part_prefix(size.part)
+        for key in ("extrusion", "localRefinement"):
+            if key in entry and not entry[key]:
+                parser.error(f"{prefix}{key} is empty")
+
+        element_type = entry.get("elementType",
+                                 mesh_cfg.get("elementType", "tet4"))
+        extrusion = None
+        if "extrusion" in entry:
+            if entry.get("elementType", "hex8") != "hex8":
+                parser.error(f"{prefix}an extrusion produces hex8, not "
+                             f"'{element_type}'")
+            element_type = "hex8"
+            extrusion = _parse_extrusion(
+                entry["extrusion"], f"{prefix}extrusion", parser)
+            _check_known_keys(entry["extrusion"], _EXTRUSION_KEYS,
+                              f"{prefix}extrusion: ", parser)
+
+        blocks = entry.get("localRefinement") or []
+        for block in blocks if isinstance(blocks, list) else [blocks]:
+            if isinstance(block, dict):
+                _check_known_keys(block, _REFINEMENT_KEYS,
+                                  f"{prefix}localRefinement: ", parser)
+        # "contact" refines all the solids of the part: the part is alone.
+        refinements = [
+            replace(spec, scope="contact") for spec in _parse_refinements(
+                {"localRefinement": blocks}, parser, prefix)]
+
+        configs[size.part] = MeshConfig(
+            mesh_type=MESH_TYPES[element_type],
+            element_size=size.element_size,
+            relative_sag_tolerance=size.relative_sag_tolerance,
+            extrusion=extrusion, refinements=refinements)
+    return configs
+
+
+def _needs_part_meshing(part_configs, mesh_type: MeshType):
+    """True when a part needs more than its own size and sag tolerance."""
+    return any(config.extrusion or config.refinements
+               or config.mesh_type != mesh_type
+               for config in part_configs.values())
 
 
 def _parse_owners(owners_cfg, parser):
@@ -341,40 +461,31 @@ def main():
         mesh_cfg, parser.error)
     mesh_owner = mesh_cfg.get("owner")
 
-    # Compound extruded-hex config: cap face + through-thickness layers
-    # always travel together. Its presence selects structured-hex meshing.
+    part_sizes = _parse_part_sizes(mesh_cfg, parser)
+    part_configs = _parse_part_configs(mesh_cfg, part_sizes, parser)
+    if _needs_part_meshing(part_configs, MESH_TYPES[element_type_str]):
+        part_sizes = []
+        for key in ("extrusion", "localRefinement", "contactRefinement"):
+            if mesh_cfg.get(key):
+                parser.error(
+                    f"mesh.{key} cannot be combined with an elementType, "
+                    f"extrusion or localRefinement in mesh.parts. Put it into "
+                    f"the entries of mesh.parts")
+    else:
+        part_configs = {}   # sizes only: one session for the full model
+
+    # The presence of an extrusion selects structured-hex meshing.
     extrusion = None
-    extrusion_cfg = mesh_cfg.get("extrusion")
-    if extrusion_cfg:
-        cap_face = extrusion_cfg.get("capFace")
-        if not cap_face:
-            parser.error("mesh.extrusion requires 'capFace' (e.g. F4)")
+    if mesh_cfg.get("extrusion"):
+        extrusion = _parse_extrusion(
+            mesh_cfg["extrusion"], "mesh.extrusion", parser)
         if element_type_str != "hex8":
             parser.error(
                 "mesh.extrusion produces hex8; set elementType: hex8 "
                 f"(got '{element_type_str}')"
             )
-        num_layers = int(extrusion_cfg.get("numLayers", 1))
-        if num_layers < 1:
-            parser.error(f"numLayers must be >= 1 (got {num_layers})")
-        if isinstance(cap_face, (list, tuple)) and len(cap_face) == 3:
-            area = extrusion_cfg.get("capFaceArea")
-            extrusion = ExtrusionSpec(
-                cap_face_at=tuple(float(c) for c in cap_face),
-                cap_face_area=float(area) if area is not None else None,
-                num_layers=num_layers)
-        else:
-            extrusion = ExtrusionSpec(cap_face=str(cap_face),
-                                      num_layers=num_layers)
 
-    # Local/contact refinement (tet & recombined-hex paths only).
     refinements = _parse_refinements(mesh_cfg, parser)
-    if refinements and extrusion is not None:
-        parser.error(
-            "mesh.localRefinement/contactRefinement cannot be combined with "
-            "mesh.extrusion (extruded hex)")
-
-    part_sizes = _parse_part_sizes(mesh_cfg, parser)
 
     output_format = output_cfg.get("format", "msh")
     if output_format not in _FORMAT_EXTENSIONS:
@@ -419,7 +530,7 @@ def main():
             model, element_type_str, element_size, model_name=name,
             relative_sag_tolerance=relative_sag_tolerance,
             extrusion=extrusion, refinements=refinements,
-            part_sizes=part_sizes,
+            part_sizes=part_sizes, part_configs=part_configs,
         )
     except (MeshValidationError, PartSizeError) as e:
         # create_mesh's generate() finalizes the session on error.

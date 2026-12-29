@@ -190,6 +190,37 @@ def find_part_volumes(leaves: List[Leaf], compound) -> Dict[Tuple[int, ...], Lis
     return result
 
 
+def find_entity_tags(leaf: Leaf, compound) -> Dict[Tuple[int, int], int]:
+    """``(dim, index in the part's own map) -> Gmsh tag`` for all entities.
+
+    ``compound`` is the one that the open session imported. Raises
+    IdentityOwnerError when an entity is not in it, has another centre or
+    measure there, or shares its tag with another entity of the part.
+    """
+    what = f"part {list(leaf.path)}"
+    whole, local = _maps(compound), _maps(leaf.shape)
+    vertex_tags = _find_vertex_tags([leaf], whole)[leaf.path]
+    tol = _TOL * _get_model_size()
+    result: Dict[Tuple[int, int], int] = {}
+    for dim, shapes in enumerate(local):
+        for index in range(1, shapes.Extent() + 1):
+            shape = shapes.FindKey(index)
+            tag = vertex_tags.get(index) if dim == 0 else None
+            if tag is None:
+                tag = _find_tag(whole, dim, shape, what)
+            _check(dim, shape, tag, tol, what)
+            result[dim, index] = tag
+    if len({(dim, tag) for (dim, _), tag in result.items()}) != len(result):
+        raise IdentityOwnerError(
+            f"{what}: two entities have one Gmsh entity.")
+    return result
+
+
+def get_number_of_solids(shape) -> int:
+    """The number of different solids in the shape."""
+    return _maps(shape)[3].Extent()
+
+
 def _parse_id(pid, what):
     dim = _DIM_OF_LETTER.get(pid[:1])
     if dim is None or not pid[1:].isdigit():
